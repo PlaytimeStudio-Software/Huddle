@@ -1,0 +1,31 @@
+# OPTIONAL TURN relay for Huddle — only needed if calls show "Can't connect".
+# Apps > Discover Apps > ⋮ > Install via YAML. Needs router port forwards (see README).
+services:
+  coturn:
+    image: coturn/coturn:4.6
+    container_name: huddle-turn
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --log-file=stdout
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49200
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=CHANGE_ME_LONG_RANDOM_STRING   # same value as TURN_SECRET in huddle.yaml
+      - --realm=turn.example.com
+      - --external-ip=$$(detect-external-ip)
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --no-multicast-peers
+      # Never relay into your home network or tailnet
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255

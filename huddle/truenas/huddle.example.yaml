@@ -1,0 +1,46 @@
+# Huddle for TrueNAS SCALE 25.10 - Apps > Discover Apps > (three dots menu) > Install via YAML
+# Only OIDC_CLIENT_ID and OIDC_CLIENT_SECRET still need filling in (from the authentik provider).
+services:
+  huddle:
+    image: node:22-alpine
+    container_name: huddle
+    restart: unless-stopped
+    user: "568:568"
+    working_dir: /tmp
+    # Copies the app out of the share and installs dependencies inside the container,
+    # because the SMB dataset doesn't allow the permission changes npm makes.
+    command: sh -c "rm -rf /tmp/app && mkdir -p /tmp/app && cp -r /src/server.js /src/auth.js /src/package.json /src/package-lock.json /src/public /tmp/app/ && cd /tmp/app && npm ci --omit=dev --no-audit --no-fund && exec node server.js"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATA_DIR: /data
+      NPM_CONFIG_CACHE: /tmp/.npm
+      CHAT_MAX_MB: "500"        # largest file you can attach in chat
+      # Sign in with authentik
+      PUBLIC_URL: "https://huddle.playtime.studio"
+      OIDC_ISSUER: "https://auth.playtime.studio/application/o/huddle/"
+      OIDC_CLIENT_ID: "NyuQUgJZxuXK0wEFaN4XrbldiyRjf3LfPYDY1ZvU"
+      OIDC_CLIENT_SECRET: "CHANGE_ME"
+      SESSION_SECRET: "CHANGE_ME_LONG_RANDOM_STRING"
+      # Shared folder under the Files button (upload, new folder, delete)
+      FILES_DIR: /files
+      FILES_LABEL: "Projects"
+      FILES_MAX_MB: "4096"      # largest single upload into the shared folder
+      # Forge3D installers and latest.json, public at /updates (read-only here)
+      UPDATES_DIR: /updates
+      # Optional TURN relay, only if calls won't connect (see README):
+      # TURN_URLS: "turn:turn.playtime.studio:3478?transport=udp,turn:turn.playtime.studio:3478?transport=tcp"
+      # TURN_SECRET: "same-long-random-string-as-coturn"
+    volumes:
+      - /mnt/NasPool/huddle/app:/src:ro
+      - /mnt/NasPool/huddle/data:/data
+      - /mnt/NasPool/huddle/files:/files
+      - /mnt/NasPool/huddle/updates:/updates:ro
+    ports:
+      - "3480:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s

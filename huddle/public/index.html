@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Huddle</title>
+  <meta name="theme-color" content="#0d1116">
+  <meta name="description" content="Video calls, screen sharing and chat for your group">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Huddle">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- ============ Lobby ============ -->
+<section id="lobby">
+  <div class="lobby-card">
+    <h1 class="brand">Huddle</h1>
+    <div class="preview">
+      <video id="preview" autoplay playsinline muted></video>
+      <div id="preview-off">Camera is off</div>
+      <div class="preview-controls">
+        <button type="button" id="lobby-mic" class="round" title="Microphone"></button>
+        <button type="button" id="lobby-cam" class="round" title="Camera"></button>
+      </div>
+    </div>
+    <div id="media-msg" class="media-msg hidden" role="alert">
+      <p></p>
+      <button type="button" id="media-retry" class="small-btn">Retry</button>
+    </div>
+    <div id="devices" class="devices">
+      <label>Camera <select id="sel-video"></select></label>
+      <label>Microphone <select id="sel-audio"></select></label>
+    </div>
+    <form id="join-form" autocomplete="on">
+      <p id="signed-in" class="signed-in hidden">Signed in as <strong></strong> · <a href="/auth/logout">Sign out</a></p>
+      <label id="name-row">Your name
+        <input id="name" maxlength="40" required autocomplete="nickname" placeholder="e.g. James">
+      </label>
+      <label>Room
+        <input id="room" maxlength="64" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}"
+               title="Letters, numbers, - and _" spellcheck="false">
+      </label>
+      <label id="code-row" class="hidden">Access code
+        <input id="code" type="password" autocomplete="current-password">
+      </label>
+      <p id="lobby-error" class="error" role="alert"></p>
+      <button type="submit" id="join-btn" class="primary">Join</button>
+    </form>
+    <button type="button" id="install-btn" class="install hidden">Install Huddle as an app</button>
+    <p id="install-hint" class="install-hint hidden"></p>
+    <p id="secure-warning" class="warning hidden">
+      Camera, microphone and screen sharing only work over HTTPS (or on localhost).
+      You can still join and use chat.
+    </p>
+  </div>
+</section>
+
+<!-- ============ Call ============ -->
+<section id="call" class="hidden">
+  <main id="main">
+    <div id="stage"></div>
+    <canvas id="annot"></canvas>
+    <img id="watermark" src="/brand/playtime-logo.png" alt="" aria-hidden="true" draggable="false">
+    <div id="tiles"></div>
+  </main>
+
+  <div id="draw-bar" class="draw-bar hidden" role="toolbar" aria-label="Drawing tools">
+    <button type="button" class="dt active" data-mode="pen" data-icon="pen" title="Pen (stays until cleared)"></button>
+    <button type="button" class="dt" data-mode="laser" data-icon="laser" title="Laser pointer (fades away)"></button>
+    <span class="dock-sep"></span>
+    <span id="draw-colors" class="draw-colors"></span>
+    <span class="dock-sep"></span>
+    <button type="button" class="dt" id="draw-undo" data-icon="undo" title="Undo your last mark (Ctrl+Z)"></button>
+    <button type="button" class="dt" id="draw-clear" data-icon="trash" title="Clear all drawings for everyone"></button>
+    <button type="button" class="draw-done" id="draw-done">Done</button>
+  </div>
+  <div id="self-pip"></div>
+
+  <header class="hud-top">
+    <span class="pill"><span class="live-dot"></span><span id="room-label"></span><span class="pill-sep">·</span><span id="call-timer">0:00</span></span>
+    <span class="pill" id="people-count"></span>
+    <span class="pill hidden" id="presenting"></span>
+    <span class="pill hidden" id="forge-pill" title="People editing a Forge3D scene together through this room"></span>
+  </header>
+
+  <aside id="chat">
+    <div class="chat-head">
+      <span>Chat</span>
+      <div class="chat-head-actions">
+        <button type="button" id="chat-clear" class="icon-btn" data-icon="trash" title="Clear chat for everyone"></button>
+        <button type="button" id="chat-close" class="icon-btn" title="Close chat">&#x2715;</button>
+      </div>
+    </div>
+    <div id="messages"></div>
+    <div id="upload-status"></div>
+    <form id="chat-form">
+      <button type="button" id="attach" class="icon-btn" data-icon="attach" title="Attach a file"></button>
+      <textarea id="chat-input" rows="1" maxlength="4000" placeholder="Message · paste or drop files"></textarea>
+      <button type="submit" id="send" class="icon-btn" data-icon="send" title="Send"></button>
+      <input type="file" id="file-input" multiple hidden>
+    </form>
+    <div id="drop-hint">Drop files to share</div>
+  </aside>
+
+  <footer class="dock" id="dock">
+    <button type="button" id="btn-mic" class="round" title="Microphone (Ctrl+D)"></button>
+    <button type="button" id="btn-cam" class="round" title="Camera (Ctrl+E)"></button>
+    <button type="button" id="btn-screen" class="round" data-icon="screen" title="Share your screen"></button>
+    <button type="button" id="btn-snap" class="round" data-icon="snap" title="Snapshot the main view into chat"></button>
+    <button type="button" id="btn-draw" class="round hidden" data-icon="pen" title="Draw on the shared screen"></button>
+    <span class="dock-sep"></span>
+    <button type="button" id="btn-chat" class="round" data-icon="chat" title="Chat"><span id="unread" class="hidden"></span></button>
+    <button type="button" id="btn-files" class="round hidden" data-icon="folder" title="Shared files"></button>
+    <button type="button" id="btn-invite" class="round" data-icon="personAdd" title="Invite people"></button>
+    <button type="button" id="btn-settings" class="round" data-icon="settings" title="Camera & microphone settings"></button>
+    <span class="dock-sep"></span>
+    <button type="button" id="btn-leave" class="leave" data-icon="leave" title="Leave call"></button>
+  </footer>
+</section>
+
+<!-- Shown in the grid while you're the only one in the room -->
+<div id="alone" class="alone hidden">
+  <h3>You're the only one here</h3>
+  <p>Send this link to invite someone:</p>
+  <div id="alone-link" class="alone-link"></div>
+  <div class="alone-actions">
+    <button type="button" id="alone-copy" class="primary small">Copy link</button>
+    <button type="button" id="alone-invite" class="ghost small">More options</button>
+  </div>
+</div>
+
+<dialog id="invite-dlg" class="dlg">
+  <h2>Invite people to <span id="invite-room"></span></h2>
+  <p id="invite-note" class="dlg-note"></p>
+  <div class="invite-row">
+    <input id="invite-link" readonly aria-label="Invite link">
+    <button type="button" id="invite-copy" class="primary small">Copy</button>
+  </div>
+  <div class="dlg-actions">
+    <button type="button" id="invite-share" class="ghost small hidden">Share…</button>
+    <button type="button" id="invite-close" class="ghost small">Close</button>
+  </div>
+</dialog>
+
+<dialog id="files-dlg" class="dlg dlg-wide">
+  <div class="files-head">
+    <h2 id="files-title">Shared files</h2>
+    <div class="files-head-actions">
+      <button type="button" id="files-upload" class="primary small" data-icon="upload">Upload</button>
+      <button type="button" id="files-mkdir" class="ghost small" data-icon="newFolder">New folder</button>
+      <button type="button" id="files-close" class="icon-btn" title="Close">&#x2715;</button>
+    </div>
+  </div>
+  <nav id="files-crumbs" class="crumbs" aria-label="Folder path"></nav>
+  <div id="files-progress" class="files-progress"></div>
+  <div id="files-list" class="files-list"></div>
+  <div class="files-drop">Drop files to upload them here</div>
+  <input type="file" id="files-input" multiple hidden>
+</dialog>
+
+<dialog id="clear-dlg" class="dlg">
+  <h2>Clear chat?</h2>
+  <p class="dlg-note">This deletes every message and shared image in <strong id="clear-room"></strong> for everyone in the room. It can't be undone. Files in the shared folder aren't affected.</p>
+  <div class="dlg-actions">
+    <button type="button" id="clear-cancel" class="ghost small">Cancel</button>
+    <button type="button" id="clear-confirm" class="danger small">Clear chat</button>
+  </div>
+</dialog>
+
+<dialog id="settings-dlg" class="dlg">
+  <h2>Camera &amp; microphone</h2>
+  <div id="settings-slot"></div>
+  <h3 class="dlg-sub">Connection details</h3>
+  <div id="diag" class="diag"><p class="dlg-note">Nobody else is in the call.</p></div>
+  <div class="dlg-actions">
+    <button type="button" id="layout-reset" class="ghost small">Reset window positions</button>
+    <button type="button" id="diag-copy" class="ghost small">Copy details</button>
+    <button type="button" id="settings-done" class="primary small">Done</button>
+  </div>
+</dialog>
+
+<div id="lightbox" class="hidden"><img alt=""><a id="lightbox-open" target="_blank" rel="noopener">Open original</a></div>
+<div id="toast" role="status"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

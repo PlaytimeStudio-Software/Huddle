@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Huddle layout options</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  svg.i { width: 20px; height: 20px; fill: currentColor; display: block; flex: none; }
+  .design { display: none; height: 100vh; }
+  body[data-d="1"] #d1, body[data-d="2"] #d2, body[data-d="3"] #d3 { display: grid; }
+  .viewport { width: 100%; height: 100%; display: block; }
+  .face { position: relative; overflow: hidden; }
+  .face::before { content: ""; position: absolute; left: 50%; top: 26%; width: 30%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; background: rgba(255,255,255,.82); }
+  .face::after { content: ""; position: absolute; left: 50%; top: 66%; width: 62%; aspect-ratio: 1.3; transform: translateX(-50%); border-radius: 50%; background: rgba(255,255,255,.82); }
+  .face.james { background: linear-gradient(135deg, #3b4f7c, #23284a); }
+  .face.jason { background: linear-gradient(135deg, #2f7a5c, #1d3f4b); }
+  .face.alex { background: linear-gradient(135deg, #7a4b2f, #3f2a1d); }
+  .avatar { border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; flex: none; }
+
+  /* =================== DESIGN 1: STUDIO =================== */
+  #d1 { --bg:#0f1115; --panel:#171a21; --line:#262a33; --text:#e9ebef; --muted:#8d94a3; --acc:#5b8cff;
+        background: var(--bg); color: var(--text);
+        grid-template-columns: minmax(0,1fr) 360px; grid-template-rows: 56px minmax(0,1fr) 84px; }
+  #d1 .top { grid-column: 1 / 2; display: flex; align-items: center; gap: 14px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+  #d1 .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+  #d1 .logo b { width: 26px; height: 26px; border-radius: 7px; background: var(--acc); display: grid; place-items: center; }
+  #d1 .sep { width: 1px; height: 22px; background: var(--line); }
+  #d1 .room { font-weight: 600; }
+  #d1 .live { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+  #d1 .live i { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; }
+  #d1 .faces { margin-left: auto; display: flex; }
+  #d1 .faces .avatar { width: 30px; height: 30px; font-size: 12px; border: 2px solid var(--bg); margin-left: -8px; }
+  #d1 .btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 9px; padding: 7px 12px; font: inherit; font-weight: 600; font-size: 13px; }
+  #d1 .btn.acc { background: var(--acc); border-color: var(--acc); color: #fff; }
+  #d1 .main { grid-column: 1 / 2; display: grid; grid-template-columns: minmax(0,1fr) 210px; gap: 14px; padding: 16px 20px; min-height: 0; }
+  #d1 .stage { position: relative; border-radius: 14px; overflow: hidden; background: #000; border: 1px solid var(--line); }
+  #d1 .tag { position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 8px; background: rgba(10,12,16,.75); backdrop-filter: blur(6px); padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600; }
+  #d1 .tag .dot { width: 8px; height: 8px; border-radius: 50%; background: #3ecf8e; }
+  #d1 .tools { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; }
+  #d1 .tools span { background: rgba(10,12,16,.75); border-radius: 8px; padding: 6px; }
+  #d1 .strip { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  #d1 .tile { flex: 0 0 auto; aspect-ratio: 16/10; border-radius: 12px; border: 2px solid transparent; }
+  #d1 .tile.speaking { border-color: var(--acc); }
+  #d1 .tile .name { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.55); padding: 2px 8px; border-radius: 6px; font-size: 12px; z-index: 1; }
+  #d1 .side { grid-row: 1 / 4; grid-column: 2; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  #d1 .tabs { display: flex; gap: 4px; padding: 12px; border-bottom: 1px solid var(--line); }
+  #d1 .tabs span { flex: 1; text-align: center; padding: 8px; border-radius: 8px; color: var(--muted); font-weight: 600; font-size: 13px; }
+  #d1 .tabs span.on { background: #232733; color: var(--text); }
+  #d1 .tabs em { font-style: normal; background: var(--acc); color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11px; margin-left: 4px; }
+  #d1 .msgs { flex: 1; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  #d1 .m { display: flex; gap: 10px; }
+  #d1 .m .avatar { width: 30px; height: 30px; font-size: 12px; }
+  #d1 .m .h { font-size: 12.5px; color: var(--muted); } #d1 .m .h b { color: var(--text); margin-right: 6px; }
+  #d1 .card { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 9px 11px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+  #d1 .card small { color: var(--muted); display: block; }
+  #d1 .thumb { margin-top: 6px; width: 190px; height: 107px; border-radius: 9px; overflow: hidden; border: 1px solid var(--line); }
+  #d1 .compose { margin: 12px; display: flex; align-items: center; gap: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; color: var(--muted); }
+  #d1 .compose .send { margin-left: auto; color: var(--acc); }
+  #d1 .bar { grid-column: 1 / 2; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--line); position: relative; }
+  #d1 .ctl { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 74px; padding: 8px 0; border-radius: 12px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+  #d1 .ctl b { width: 44px; height: 36px; border-radius: 10px; background: #232733; display: grid; place-items: center; color: var(--text); }
+  #d1 .ctl.off b { background: #3a1d22; color: #ff8b8b; }
+  #d1 .ctl.on b { background: var(--acc); color: #fff; }
+  #d1 .leave { position: absolute; right: 20px; background: #e5484d; color: #fff; border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  #d1 .clock { position: absolute; left: 20px; color: var(--muted); font-size: 13px; }
+
+  /* =================== DESIGN 2: IMMERSIVE =================== */
+  #d2 { --acc:#8b7bff; background: #000; color: #f4f4f7; position: relative; grid-template: 1fr / 1fr; }
+  #d2 .full { position: absolute; inset: 0; }
+  #d2 .scrim { position: absolute; inset: 0 0 auto 0; height: 90px; background: linear-gradient(rgba(0,0,0,.65), transparent); }
+  #d2 .head { position: absolute; left: 24px; top: 18px; display: flex; align-items: center; gap: 12px; }
+  #d2 .pill { background: rgba(20,20,28,.55); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  #d2 .pill .rec { width: 8px; height: 8px; border-radius: 50%; background: #3ecf8e; }
+  #d2 .floaters { position: absolute; right: 24px; top: 18px; display: flex; flex-direction: column; gap: 12px; }
+  #d2 .ft { width: 200px; aspect-ratio: 16/10; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.5); border: 2px solid rgba(255,255,255,.18); }
+  #d2 .ft.speaking { border-color: var(--acc); box-shadow: 0 0 0 4px rgba(139,123,255,.25), 0 10px 30px rgba(0,0,0,.5); }
+  #d2 .ft .n { position: absolute; left: 10px; bottom: 8px; z-index: 1; font-size: 12px; font-weight: 600; text-shadow: 0 1px 4px #000; }
+  #d2 .chat { position: absolute; right: 24px; bottom: 110px; width: 330px; height: 390px; background: rgba(22,22,30,.72); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.12); border-radius: 20px; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+  #d2 .chat .ch { padding: 14px 16px; font-weight: 700; display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,.08); }
+  #d2 .chat .ch span { color: #aaa; font-weight: 500; font-size: 12.5px; }
+  #d2 .bubbles { flex: 1; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; font-size: 13px; }
+  #d2 .bub { max-width: 82%; padding: 8px 12px; border-radius: 16px 16px 16px 4px; background: rgba(255,255,255,.1); }
+  #d2 .bub small { display: block; color: #b9b9c6; font-size: 11px; margin-bottom: 2px; }
+  #d2 .bub.me { align-self: flex-end; background: var(--acc); border-radius: 16px 16px 4px 16px; }
+  #d2 .bub.file { display: flex; gap: 8px; align-items: center; }
+  #d2 .in { margin: 10px; background: rgba(255,255,255,.08); border-radius: 999px; padding: 9px 14px; color: #aaa; font-size: 13px; }
+  #d2 .dock { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; padding: 8px; background: rgba(22,22,30,.7); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.14); border-radius: 22px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+  #d2 .dk { width: 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; background: rgba(255,255,255,.08); }
+  #d2 .dk.off { background: rgba(229,72,77,.22); color: #ff9b9b; }
+  #d2 .dk.on { background: var(--acc); }
+  #d2 .dsep { width: 1px; height: 30px; background: rgba(255,255,255,.15); margin: 0 4px; }
+  #d2 .dk.end { width: 64px; background: #e5484d; }
+  #d2 .self { position: absolute; left: 24px; bottom: 24px; width: 170px; aspect-ratio: 16/10; border-radius: 16px; border: 2px solid rgba(255,255,255,.18); box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  #d2 .self .n { position: absolute; left: 10px; bottom: 8px; z-index: 1; font-size: 12px; font-weight: 600; }
+  #d2 .self .mute { position: absolute; right: 8px; top: 8px; z-index: 1; background: rgba(229,72,77,.85); border-radius: 50%; padding: 4px; }
+  #d2 .self .mute svg { width: 14px; height: 14px; }
+
+  /* =================== DESIGN 3: WORKSPACE =================== */
+  #d3 { --bg:#1b1b1d; --panel:#232326; --panel2:#2a2a2e; --line:#36363b; --text:#ececee; --muted:#9a9aa3; --acc:#f08a3c;
+        background: var(--bg); color: var(--text); grid-template-columns: 60px 250px minmax(0,1fr) 330px; grid-template-rows: 48px minmax(0,1fr); }
+  #d3 .rail { grid-row: 1 / 3; background: #141416; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 6px; }
+  #d3 .rail .lg { width: 34px; height: 34px; border-radius: 9px; background: var(--acc); display: grid; place-items: center; margin-bottom: 10px; color: #1b1b1d; }
+  #d3 .ri { width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); position: relative; }
+  #d3 .ri.on { background: var(--panel2); color: var(--acc); }
+  #d3 .ri.on::before { content: ""; position: absolute; left: -9px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--acc); }
+  #d3 .ri em { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--acc); }
+  #d3 .rail .grow { flex: 1; }
+  #d3 .topbar { grid-column: 2 / 5; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  #d3 .crumb { color: var(--muted); font-size: 13px; } #d3 .crumb b { color: var(--text); }
+  #d3 .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 9px; border-radius: 6px; background: var(--panel2); color: var(--muted); }
+  #d3 .chip i { width: 7px; height: 7px; border-radius: 50%; background: #3ecf8e; }
+  #d3 .tb { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  #d3 .tbb { height: 32px; min-width: 32px; padding: 0 8px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--panel2); color: var(--text); font-size: 12.5px; font-weight: 600; }
+  #d3 .tbb.off { color: #ff8f7a; background: #3a2420; }
+  #d3 .tbb.on { background: var(--acc); color: #1b1b1d; }
+  #d3 .tbb.end { background: #d9443a; color: #fff; padding: 0 12px; }
+  #d3 .tdiv { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  #d3 .people { background: var(--panel); border-right: 1px solid var(--line); padding: 14px 12px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  #d3 .sec { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin: 4px 4px 6px; display: flex; justify-content: space-between; }
+  #d3 .person { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 9px; }
+  #d3 .person.sp { background: var(--panel2); }
+  #d3 .person .avatar { width: 34px; height: 34px; font-size: 12.5px; position: relative; }
+  #d3 .person.sp .avatar { box-shadow: 0 0 0 2px var(--acc); }
+  #d3 .person .nm { flex: 1; min-width: 0; } #d3 .person .nm small { display: block; color: var(--muted); font-size: 11.5px; }
+  #d3 .person .st { display: flex; gap: 4px; color: var(--muted); } #d3 .person .st svg { width: 16px; height: 16px; } #d3 .person .st .red { color: #ff8f7a; }
+  #d3 .mini { margin-top: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #d3 .mini .face { aspect-ratio: 4/3; border-radius: 9px; }
+  #d3 .files { margin-top: 10px; display: flex; flex-direction: column; gap: 2px; }
+  #d3 .fl { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; font-size: 13px; color: #d8d8dc; }
+  #d3 .fl svg { width: 16px; height: 16px; color: var(--muted); } #d3 .fl small { margin-left: auto; color: var(--muted); font-size: 11.5px; }
+  #d3 .fl.dir svg { color: #f2c46d; }
+  #d3 .center { display: flex; flex-direction: column; min-height: 0; padding: 12px; gap: 10px; }
+  #d3 .stagehd { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+  #d3 .stagehd .who { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  #d3 .stagehd .who .avatar { width: 24px; height: 24px; font-size: 10px; }
+  #d3 .stagehd .st2 { margin-left: auto; display: flex; gap: 6px; }
+  #d3 .stage { flex: 1; min-height: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #000; position: relative; }
+  #d3 .stage .ring { position: absolute; inset: 0; border: 2px solid var(--acc); border-radius: 10px; pointer-events: none; }
+  #d3 .chat { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  #d3 .chat .hd { padding: 13px 16px; font-weight: 700; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  #d3 .chat .hd span { color: var(--muted); font-weight: 500; font-size: 12px; }
+  #d3 .feed { flex: 1; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+  #d3 .mm .h { font-size: 12px; color: var(--muted); } #d3 .mm .h b { color: var(--acc); margin-right: 6px; } #d3 .mm.me .h b { color: #8fb8ff; }
+  #d3 .mm .txt { font-size: 13.5px; }
+  #d3 .att { margin-top: 6px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); }
+  #d3 .att small { display: block; color: var(--muted); }
+  #d3 .att .dl { margin-left: auto; color: var(--acc); }
+  #d3 .snap { margin-top: 6px; width: 200px; height: 112px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+  #d3 .cmp { margin: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); padding: 10px 12px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
+  #d3 .cmp .s { margin-left: auto; color: var(--acc); }
+</style>
+</head>
+<body data-d="1">
+
+<!-- Shared Forge3D viewport drawing -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7d93ac"/><stop offset="1" stop-color="#b3bec9"/></linearGradient>
+    <symbol id="forge" viewBox="0 0 1600 900">
+      <rect width="1600" height="900" fill="#2b2d31"/>
+      <rect width="1600" height="30" fill="#3a3d43"/><text x="14" y="20" fill="#ddd" font-size="14" font-family="sans-serif">Forge3D  —  Victorian_House.f3d</text>
+      <rect x="0" y="30" width="230" height="870" fill="#232529"/><rect x="1370" y="30" width="230" height="870" fill="#232529"/>
+      <g fill="#a6a9b0" font-size="13" font-family="sans-serif"><text x="14" y="62">Outliner</text><text x="26" y="88">persp</text><text x="26" y="112">VH_Victorian_House_and_Garden</text><text x="26" y="136">VH_Presentation_Setup</text><text x="26" y="160">NB_Neighborhood</text><text x="1384" y="62">Channels / Layers</text><text x="1384" y="90">Translate X   0</text><text x="1384" y="112">Translate Y   0</text><text x="1384" y="134">Rotate Y      0</text></g>
+      <rect x="230" y="30" width="1140" height="870" fill="url(#sky)"/>
+      <path d="M230 560 L1370 500 L1370 900 L230 900Z" fill="#6f8c5b"/>
+      <path d="M230 770 L1370 620" stroke="#3d3d3f" stroke-width="44"/><path d="M560 900 L1000 500" stroke="#3d3d3f" stroke-width="44"/>
+      <path d="M230 770 L1370 620" stroke="#d9c25a" stroke-width="3" stroke-dasharray="26 22"/>
+      <rect x="720" y="420" width="190" height="140" fill="#ebe6da"/><path d="M700 425 L815 345 L930 425Z" fill="#56677d"/>
+      <g fill="#7b8fa6"><rect x="745" y="450" width="30" height="34"/><rect x="800" y="450" width="30" height="34"/><rect x="855" y="450" width="30" height="34"/></g>
+      <rect x="800" y="505" width="30" height="55" fill="#7a5a3f"/>
+      <path d="M690 570 L940 570" stroke="#f4f1ea" stroke-width="10" stroke-dasharray="6 6"/>
+      <g><rect x="416" y="560" width="10" height="44" fill="#5d4632"/><circle cx="421" cy="552" r="32" fill="#4f7a3f"/>
+         <rect x="1116" y="555" width="10" height="44" fill="#5d4632"/><circle cx="1121" cy="547" r="32" fill="#4f7a3f"/>
+         <rect x="996" y="700" width="10" height="48" fill="#5d4632"/><circle cx="1001" cy="690" r="38" fill="#4a733a"/>
+         <rect x="376" y="700" width="10" height="48" fill="#5d4632"/><circle cx="381" cy="690" r="38" fill="#4a733a"/>
+         <path d="M1240 760 L1270 650 L1300 760Z" fill="#3f6a34"/></g>
+    </symbol>
+    <symbol id="mic" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></symbol>
+    <symbol id="micOff" viewBox="0 0 24 24"><path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/></symbol>
+    <symbol id="cam" viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></symbol>
+    <symbol id="camOff" viewBox="0 0 24 24"><path d="M21 6.5l-4 4V7c0-.55-.45-1-1-1H9.82L21 17.18V6.5zM3.27 2L2 3.27 4.73 6H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.21 0 .39-.08.54-.18L19.73 21 21 19.73 3.27 2z"/></symbol>
+    <symbol id="screen" viewBox="0 0 24 24"><path d="M21 3H3c-1.11 0-2 .89-2 2v14c0 1.11.89 2 2 2h18c1.11 0 2-.89 2-2V5c0-1.11-.89-2-2-2zm0 16.02H3V4.98h18v14.04zM10 12H8l4-4 4 4h-2v4h-4v-4z"/></symbol>
+    <symbol id="snap" viewBox="0 0 24 24"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></symbol>
+    <symbol id="chat" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></symbol>
+    <symbol id="people" viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></symbol>
+    <symbol id="personAdd" viewBox="0 0 24 24"><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></symbol>
+    <symbol id="settings" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></symbol>
+    <symbol id="leave" viewBox="0 0 24 24"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></symbol>
+    <symbol id="send" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></symbol>
+    <symbol id="attach" viewBox="0 0 24 24"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5a2.5 2.5 0 0 1 5 0v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5a2.5 2.5 0 0 0 5 0V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+    <symbol id="full" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></symbol>
+    <symbol id="cube" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3L18.7 8 12 11.7 5.3 8 12 4.3zM5 9.7l6 3.3v6.7l-6-3.3V9.7zm8 10v-6.7l6-3.3v6.7l-6 3.3z"/></symbol>
+  </defs>
+</svg>
+
+<!-- =================== 1. STUDIO =================== -->
+<section id="d1" class="design">
+  <header class="top">
+    <div class="logo"><b><svg class="i" style="width:16px;height:16px"><use href="#cam"/></svg></b>Huddle</div>
+    <div class="sep"></div>
+    <span class="room">forge3d</span>
+    <span class="live"><i></i>42:18</span>
+    <div class="faces"><span class="avatar" style="background:#3b4f7c">JS</span><span class="avatar" style="background:#2f7a5c">JW</span></div>
+    <span class="btn"><svg class="i" style="width:16px;height:16px"><use href="#personAdd"/></svg>Invite</span>
+  </header>
+  <main class="main">
+    <div class="stage">
+      <svg class="viewport"><use href="#forge"/></svg>
+      <div class="tag"><span class="dot"></span>Jason Wright is presenting</div>
+      <div class="tools"><span><svg class="i"><use href="#snap"/></svg></span><span><svg class="i"><use href="#full"/></svg></span></div>
+    </div>
+    <div class="strip">
+      <div class="tile face jason speaking"><span class="name">Jason Wright</span></div>
+      <div class="tile face james"><span class="name">You</span></div>
+    </div>
+  </main>
+  <aside class="side">
+    <div class="tabs"><span class="on">Chat <em>2</em></span><span>Files</span><span>People</span></div>
+    <div class="msgs">
+      <div class="m"><span class="avatar" style="background:#2f7a5c">JW</span><div><div class="h"><b>Jason Wright</b>8:18 PM</div>Pushed the street grid and the townhome lots.<div class="card"><svg class="i"><use href="#file"/></svg><div><b>Victorian_House.f3d</b><small>2.3 MB · Download</small></div></div></div></div>
+      <div class="m"><span class="avatar" style="background:#3b4f7c">JS</span><div><div class="h"><b>You</b>8:21 PM</div>Snapshot of the corner lot:<div class="thumb"><svg class="viewport" viewBox="230 300 1140 640" preserveAspectRatio="xMidYMid slice"><use href="#forge"/></svg></div></div></div>
+      <div class="m"><span class="avatar" style="background:#2f7a5c">JW</span><div><div class="h"><b>Jason Wright</b>8:24 PM</div>Zooming in on the porch now.</div></div>
+    </div>
+    <div class="compose"><svg class="i"><use href="#attach"/></svg>Message the room…<svg class="i send"><use href="#send"/></svg></div>
+  </aside>
+  <footer class="bar">
+    <span class="clock">8:26 PM</span>
+    <div class="ctl"><b><svg class="i"><use href="#mic"/></svg></b>Mute</div>
+    <div class="ctl off"><b><svg class="i"><use href="#camOff"/></svg></b>Camera</div>
+    <div class="ctl"><b><svg class="i"><use href="#screen"/></svg></b>Share</div>
+    <div class="ctl"><b><svg class="i"><use href="#snap"/></svg></b>Snapshot</div>
+    <div class="ctl"><b><svg class="i"><use href="#settings"/></svg></b>Settings</div>
+    <span class="leave"><svg class="i"><use href="#leave"/></svg>Leave</span>
+  </footer>
+</section>
+
+<!-- =================== 2. IMMERSIVE =================== -->
+<section id="d2" class="design">
+  <svg class="viewport full" preserveAspectRatio="xMidYMid slice"><use href="#forge"/></svg>
+  <div class="scrim"></div>
+  <div class="head">
+    <span class="pill"><span class="rec"></span>forge3d · 42:18</span>
+    <span class="pill">Jason is presenting</span>
+  </div>
+  <div class="floaters">
+    <div class="ft face jason speaking"><span class="n">Jason Wright</span></div>
+  </div>
+  <div class="chat">
+    <div class="ch">Chat <span>Files · People</span></div>
+    <div class="bubbles">
+      <div class="bub"><small>Jason</small>Pushed the street grid and the townhome lots</div>
+      <div class="bub file"><svg class="i"><use href="#file"/></svg><div><small>Jason</small><b>Victorian_House.f3d</b> · 2.3 MB</div></div>
+      <div class="bub me">Looks great, zoom in on the porch?</div>
+      <div class="bub"><small>Jason</small>On it</div>
+    </div>
+    <div class="in">Message…</div>
+  </div>
+  <div class="self face james"><span class="n">You</span><span class="mute"><svg class="i"><use href="#micOff"/></svg></span></div>
+  <div class="dock">
+    <span class="dk off"><svg class="i"><use href="#micOff"/></svg></span>
+    <span class="dk"><svg class="i"><use href="#cam"/></svg></span>
+    <span class="dk"><svg class="i"><use href="#screen"/></svg></span>
+    <span class="dk"><svg class="i"><use href="#snap"/></svg></span>
+    <span class="dsep"></span>
+    <span class="dk on"><svg class="i"><use href="#chat"/></svg></span>
+    <span class="dk"><svg class="i"><use href="#folder"/></svg></span>
+    <span class="dk"><svg class="i"><use href="#personAdd"/></svg></span>
+    <span class="dk"><svg class="i"><use href="#settings"/></svg></span>
+    <span class="dsep"></span>
+    <span class="dk end"><svg class="i"><use href="#leave"/></svg></span>
+  </div>
+</section>
+
+<!-- =================== 3. WORKSPACE =================== -->
+<section id="d3" class="design">
+  <nav class="rail">
+    <span class="lg"><svg class="i"><use href="#cube"/></svg></span>
+    <span class="ri on"><svg class="i"><use href="#people"/></svg></span>
+    <span class="ri"><svg class="i"><use href="#chat"/></svg><em></em></span>
+    <span class="ri"><svg class="i"><use href="#folder"/></svg></span>
+    <span class="grow"></span>
+    <span class="ri"><svg class="i"><use href="#settings"/></svg></span>
+  </nav>
+  <header class="topbar">
+    <span class="crumb">Huddle / <b>forge3d</b></span>
+    <span class="chip"><i></i>Live · 42:18</span>
+    <div class="tb">
+      <span class="tbb"><svg class="i" style="width:17px;height:17px"><use href="#mic"/></svg></span>
+      <span class="tbb off"><svg class="i" style="width:17px;height:17px"><use href="#camOff"/></svg></span>
+      <span class="tbb"><svg class="i" style="width:17px;height:17px"><use href="#screen"/></svg>Share</span>
+      <span class="tdiv"></span>
+      <span class="tbb"><svg class="i" style="width:17px;height:17px"><use href="#personAdd"/></svg>Invite</span>
+      <span class="tbb end"><svg class="i" style="width:17px;height:17px"><use href="#leave"/></svg>Leave</span>
+    </div>
+  </header>
+  <aside class="people">
+    <div class="sec">In the room <span>2</span></div>
+    <div class="person sp"><span class="avatar" style="background:#2f7a5c">JW</span><div class="nm">Jason Wright<small>Presenting · speaking</small></div><div class="st"><svg class="i"><use href="#mic"/></svg><svg class="i"><use href="#cam"/></svg></div></div>
+    <div class="person"><span class="avatar" style="background:#3b4f7c">JS</span><div class="nm">James Stout (you)<small>Camera off</small></div><div class="st"><svg class="i"><use href="#mic"/></svg><svg class="i red"><use href="#camOff"/></svg></div></div>
+    <div class="mini"><div class="face jason"></div><div class="face james"></div></div>
+    <div class="sec" style="margin-top:16px">Projects <span>Upload</span></div>
+    <div class="files">
+      <div class="fl dir"><svg class="i"><use href="#folder"/></svg>Renders<small>12</small></div>
+      <div class="fl dir"><svg class="i"><use href="#folder"/></svg>Scenes<small>4</small></div>
+      <div class="fl"><svg class="i"><use href="#cube"/></svg>Victorian_House.f3d<small>2.3 MB</small></div>
+      <div class="fl"><svg class="i"><use href="#cube"/></svg>Neighborhood.f3d<small>880 KB</small></div>
+    </div>
+  </aside>
+  <main class="center">
+    <div class="stagehd">
+      <span class="who"><span class="avatar" style="background:#2f7a5c">JW</span>Jason's screen</span>
+      <span class="chip">Forge3D · 1600×900</span>
+      <div class="st2">
+        <span class="tbb"><svg class="i" style="width:16px;height:16px"><use href="#snap"/></svg>Snapshot</span>
+        <span class="tbb"><svg class="i" style="width:16px;height:16px"><use href="#pin"/></svg></span>
+        <span class="tbb"><svg class="i" style="width:16px;height:16px"><use href="#full"/></svg></span>
+      </div>
+    </div>
+    <div class="stage"><svg class="viewport"><use href="#forge"/></svg><div class="ring"></div></div>
+  </main>
+  <aside class="chat">
+    <div class="hd">Chat <span>3 new</span></div>
+    <div class="feed">
+      <div class="mm"><div class="h"><b>Jason</b>8:18 PM</div><div class="txt">Pushed the street grid and the townhome lots.</div><div class="att"><svg class="i"><use href="#cube"/></svg><div><b>Victorian_House.f3d</b><small>2.3 MB</small></div><svg class="i dl"><use href="#download"/></svg></div></div>
+      <div class="mm me"><div class="h"><b>You</b>8:21 PM</div><div class="txt">Snapshot of the corner lot</div><div class="snap"><svg class="viewport" viewBox="230 300 1140 640" preserveAspectRatio="xMidYMid slice"><use href="#forge"/></svg></div></div>
+      <div class="mm"><div class="h"><b>Jason</b>8:24 PM</div><div class="txt">Zooming in on the porch now.</div></div>
+    </div>
+    <div class="cmp"><svg class="i"><use href="#attach"/></svg>Message the room…<svg class="i s"><use href="#send"/></svg></div>
+  </aside>
+</section>
+
+<script>
+  const d = new URLSearchParams(location.search).get('d');
+  if (['1', '2', '3'].includes(d)) document.body.dataset.d = d;
+</script>
+</body>
+</html>
