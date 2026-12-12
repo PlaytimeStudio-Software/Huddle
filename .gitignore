@@ -4,3 +4,4 @@ data/
 .env
 # Real deployment config with secrets; see huddle/truenas/huddle.example.yaml
 huddle/truenas/huddle.yaml
+test-screenshots/

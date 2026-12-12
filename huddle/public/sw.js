@@ -1,7 +1,7 @@
 // Huddle service worker: makes the app installable and shows a friendly page
 // when the server can't be reached. Always tries the network first, so updates
 // copied to the server show up on the next launch.
-const CACHE = 'huddle-v10';
+const CACHE = 'huddle-v11';
 // The page itself isn't cached: it sits behind sign-in, so it always comes from the server
 const SHELL = ['/style.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png', '/offline.html'];
 
