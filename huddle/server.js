@@ -133,7 +133,10 @@ auth.setTokenLookup(devices.userFromToken);
 devices.routes(app, auth, auth.page);
 app.get('/api/me', auth.requireApi, (req, res) => {
   const u = auth.user(req);
-  res.json(u ? { name: u.name, username: u.username } : { name: null });
+  res.json(u ? { id: u.sub || u.username || u.name, name: u.name, username: u.username } : { id: null, name: null });
+});
+app.get('/api/studio', auth.requireApi, (_req, res) => {
+  res.json(studioState());
 });
 
 const IMAGE_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
@@ -369,6 +372,9 @@ app.use((err, _req, res, _next) => {
 // ---------- Screen-share drawings (kept in memory while the share is live) ----------
 const ANNOT_COLORS = ['#ff5c5c', '#ffd23f', '#3ddc84', '#4fc3ff', '#b388ff', '#ffffff'];
 const annotRooms = new Map();   // room -> Map(boardId -> Map(strokeId -> stroke))
+const stageAssets = new Map();  // room -> { rel, url, name, kind, by, byId, paused, time, ts }
+const STAGE_IMG_EXT = /\.(png|jpe?g|gif|webp|bmp|avif)$/i;
+const STAGE_VID_EXT = /\.(mp4|webm|mov|m4v)$/i;
 const annotBoards = room => {
   if (!annotRooms.has(room)) annotRooms.set(room, new Map());
   return annotRooms.get(room);
@@ -397,7 +403,124 @@ io.use((socket, next) => {
   next();
 });
 
+
+// ---------- Studio presence, active rooms & direct ring ----------
+const VALID_APPS = new Set(['Forge3D', 'ForgeCut', 'ForgeVector', 'ForgePaint', 'ForgeEngine']);
+const cleanApp = a => {
+  if (typeof a !== 'string') return null;
+  const match = [...VALID_APPS].find(x => x.toLowerCase() === a.trim().toLowerCase());
+  return match || null;
+};
+const presence = new Map();   // socketId -> { userId, name, status, app, room }
+const userKey = socket => socket.data.user?.sub || socket.data.user?.username || socket.id;
+
+function activeRooms() {
+  const byRoom = new Map();
+  for (const s of io.sockets.sockets.values()) {
+    const room = s.data.room;
+    if (!room || s.data.chatOnly) continue;
+    const entry = byRoom.get(room) || { room, count: 0, members: [], apps: new Set() };
+    entry.count++;
+    if (s.data.name && entry.members.length < 6) entry.members.push(s.data.name);
+    const pr = presence.get(s.id);
+    if (pr?.app) entry.apps.add(pr.app);
+    byRoom.set(room, entry);
+  }
+  for (const [room, r] of forgeRooms) {
+    if (!r.members.size) continue;
+    const entry = byRoom.get(room) || { room, count: 0, members: [], apps: new Set() };
+    for (const m of r.members.values()) entry.apps.add(m.app || 'Forge3D');
+    byRoom.set(room, entry);
+  }
+  return [...byRoom.values()]
+    .map(r => ({ room: r.room, count: r.count, members: r.members, apps: [...r.apps] }))
+    .sort((a, b) => (b.count - a.count) || a.room.localeCompare(b.room));
+}
+
+function studioRoster() {
+  const rank = { in_call: 3, online: 2, away: 1 };
+  const byUser = new Map();
+  const upsert = (userId, name, status, app, room) => {
+    if (!userId || !name) return;
+    const prev = byUser.get(userId);
+    if (!prev || (rank[status] || 0) > (rank[prev.status] || 0)) {
+      byUser.set(userId, { userId, name, status, app: app || prev?.app || null, room: room || prev?.room || null });
+    } else {
+      if (app && !prev.app) prev.app = app;
+      if (room && !prev.room) prev.room = room;
+    }
+  };
+  for (const pr of presence.values()) {
+    upsert(pr.userId, pr.name, pr.status, pr.app, pr.room);
+  }
+  for (const [room, r] of forgeRooms) {
+    for (const [sid, m] of r.members) {
+      const fsock = forge.sockets.get(sid);
+      const uid = fsock?.data.user?.sub || fsock?.data.user?.username || `forge:${sid}`;
+      upsert(uid, m.name, 'online', m.app || 'Forge3D', room);
+    }
+  }
+  return [...byUser.values()].sort((a, b) => ((rank[b.status] || 0) - (rank[a.status] || 0)) || a.name.localeCompare(b.name));
+}
+
+function studioState() {
+  return { rooms: activeRooms(), roster: studioRoster() };
+}
+
+let studioTimer = null;
+function broadcastStudioState() {
+  if (studioTimer) return;
+  studioTimer = setTimeout(() => {
+    studioTimer = null;
+    io.emit('studio-state', studioState());
+  }, 150);
+}
+
 io.on('connection', socket => {
+  if (socket.data.user) {
+    presence.set(socket.id, {
+      userId: userKey(socket), name: cleanName(socket.data.user.name),
+      status: 'online', app: null, room: null,
+    });
+    broadcastStudioState();
+  }
+  socket.emit('studio-state', studioState());
+
+  socket.on('presence-hello', (payload = {}) => {
+    const name = socket.data.user ? cleanName(socket.data.user.name) : cleanName(payload.name);
+    const status = socket.data.room ? 'in_call' : (payload.status === 'away' ? 'away' : 'online');
+    const app = cleanApp(payload.app);
+    presence.set(socket.id, { userId: userKey(socket), name, status, app, room: socket.data.room || null });
+    broadcastStudioState();
+  });
+
+  socket.on('ring-user', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const targetUserId = typeof payload?.targetUserId === 'string' ? payload.targetUserId.slice(0, 128) : '';
+    const room = normRoom(payload?.room || socket.data.room);
+    if (!targetUserId || !ROOM_RE.test(room)) return reply({ ok: false, error: 'Invalid ring request' });
+    const fromUserId = userKey(socket);
+    if (targetUserId === fromUserId) return reply({ ok: false, error: 'Cannot ring yourself' });
+    const fromName = socket.data.name || (socket.data.user ? cleanName(socket.data.user.name) : presence.get(socket.id)?.name) || 'Teammate';
+    const ringPayload = { from: fromName, fromUserId, room, ts: Date.now() };
+    let delivered = 0;
+    for (const [sid, pr] of presence) {
+      if (pr.userId === targetUserId && sid !== socket.id) {
+        io.to(sid).emit('incoming-ring', ringPayload);
+        delivered++;
+      }
+    }
+    for (const fsock of forge.sockets.values()) {
+      const uid = fsock.data.user?.sub || fsock.data.user?.username;
+      if (uid && uid === targetUserId) {
+        fsock.emit('incoming-ring', ringPayload);
+        delivered++;
+      }
+    }
+    if (!delivered) return reply({ ok: false, error: 'Teammate is offline' });
+    reply({ ok: true, delivered });
+  });
+
   socket.on('join', (payload, ack) => {
     if (typeof ack !== 'function') return;
     const room = normRoom(payload?.room);
@@ -409,8 +532,9 @@ io.on('connection', socket => {
     // Signed-in users always appear under their authentik name
     socket.data.name = socket.data.user ? cleanName(socket.data.user.name) : cleanName(payload?.name);
     socket.data.media = {};
-    // Forge3D's Huddle add-on joins for chat only: it gets no video tile and sees no calls.
-    socket.data.chatOnly = payload?.client === 'forge3d';
+    // Native Forge suite add-ons can join chat-only (no video tile).
+    const clientApp = cleanApp(payload?.client);
+    socket.data.chatOnly = !!clientApp;
     socket.join(room);
 
     const peers = [];
@@ -420,7 +544,15 @@ io.on('connection', socket => {
       if (other && !other.data.chatOnly) peers.push({ id: s, name: other.data.name, media: other.data.media });
     }
     if (!socket.data.chatOnly) socket.to(room).emit('peer-joined', { id: socket.id, name: socket.data.name });
-    ack({ id: socket.id, room, peers, history: loadHistory(room), iceServers: iceServers(), annotations: annotSnapshot(room), forge: forgePeople(room) });
+    const prevPr = presence.get(socket.id);
+    presence.set(socket.id, {
+      userId: userKey(socket), name: socket.data.name,
+      status: socket.data.chatOnly ? (prevPr?.status || 'online') : 'in_call',
+      app: cleanApp(payload?.app) || clientApp || prevPr?.app || null,
+      room,
+    });
+    broadcastStudioState();
+    ack({ id: socket.id, userId: userKey(socket), room, peers, history: loadHistory(room), iceServers: iceServers(), annotations: annotSnapshot(room), forge: forgePeople(room), stageAsset: stageAssets.get(room) || null });
     console.log(`[${room}] ${socket.data.name} joined (${peers.length + 1} in room)`);
   });
 
@@ -437,8 +569,9 @@ io.on('connection', socket => {
     const room = socket.data.room;
     if (!room || !msg || typeof msg !== 'object') return;
     const board = typeof msg.board === 'string' ? msg.board.slice(0, 40) : '';
-    const member = io.sockets.sockets.get(board);
-    if (!member || member.data.room !== room) return;
+    const isAssetBoard = board === 'asset' && stageAssets.has(room);
+    const member = isAssetBoard ? null : io.sockets.sockets.get(board);
+    if (!isAssetBoard && (!member || member.data.room !== room)) return;
     const id = typeof msg.id === 'string' ? msg.id.slice(0, 40) : '';
     const out = { board, op: msg.op, from: socket.id, name: socket.data.name };
     const boards = annotBoards(room);
@@ -541,11 +674,58 @@ io.on('connection', socket => {
     if (typeof ack === 'function') ack({ ok: true });
   });
 
+  // Synced asset review on the central stage (images & videos from the shared folder)
+  socket.on('stage-asset', async (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const room = socket.data.room;
+    if (!room || !payload || typeof payload !== 'object') return reply({ ok: false, error: 'Not in a room' });
+    if (payload.action === 'close') {
+      stageAssets.delete(room);
+      annotBoards(room).delete('asset');
+      io.to(room).emit('stage-asset', null);
+      return reply({ ok: true });
+    }
+    if (payload.action === 'sync') {
+      const cur = stageAssets.get(room);
+      if (!cur || cur.kind !== 'video') return reply({ ok: false });
+      cur.paused = !!payload.paused;
+      if (Number.isFinite(payload.time) && payload.time >= 0) cur.time = Math.round(payload.time * 100) / 100;
+      cur.ts = Date.now();
+      socket.to(room).emit('stage-sync', { paused: cur.paused, time: cur.time, by: socket.data.name });
+      return reply({ ok: true });
+    }
+    if (payload.action === 'open') {
+      const target = await resolveShared(payload.path);
+      if (!target || !target.rel) return reply({ ok: false, error: 'File not found' });
+      try { if (!(await fs.promises.stat(target.full)).isFile()) return reply({ ok: false, error: 'Not a file' }); }
+      catch { return reply({ ok: false, error: 'File not found' }); }
+      const name = path.basename(target.full);
+      const kind = STAGE_IMG_EXT.test(name) ? 'image' : STAGE_VID_EXT.test(name) ? 'video' : null;
+      if (!kind) return reply({ ok: false, error: 'Only image and video files can be reviewed on stage' });
+      const asset = {
+        rel: target.rel,
+        url: `/api/files/raw?path=${encodeURIComponent(target.rel)}`,
+        name, kind, by: socket.data.name, byId: socket.id,
+        paused: true, time: 0, ts: Date.now(),
+      };
+      stageAssets.set(room, asset);
+      annotBoards(room).delete('asset');
+      io.to(room).emit('stage-asset', asset);
+      return reply({ ok: true, asset });
+    }
+    reply({ ok: false, error: 'Unknown stage action' });
+  });
+
+
   socket.on('disconnect', () => {
+    const hadPresence = presence.delete(socket.id);
+    if (hadPresence || socket.data.room) broadcastStudioState();
     if (!socket.data.room) return;
     const boards = annotBoards(socket.data.room);
     boards.delete(socket.id);
     if (!boards.size) annotRooms.delete(socket.data.room);
+    const remaining = io.sockets.adapter.rooms.get(socket.data.room)?.size || 0;
+    if (!remaining) { stageAssets.delete(socket.data.room); annotRooms.delete(socket.data.room); }
     if (!socket.data.chatOnly) socket.to(socket.data.room).emit('peer-left', { id: socket.id });
     console.log(`[${socket.data.room}] ${socket.data.name} left`);
   });
@@ -555,12 +735,16 @@ const FORGE_FRAME_MAX = 130000;
 const forgeRooms = new Map();
 function forgePeople(room) {
   const r = forgeRooms.get(room);
-  return r ? [...r.members].map(([id, m]) => ({ id, name: m.name, host: r.host === id })) : [];
+  return r ? [...r.members].map(([id, m]) => ({
+    id, name: m.name, host: r.host === id, app: m.app || 'Forge3D',
+    activeFile: m.activeFile || null, frame: m.frame ?? null, fps: m.fps ?? null,
+  })) : [];
 }
 function forgeChanged(room) {
   const people = forgePeople(room);
   io.to(room).emit('forge-people', people);
   forge.to(room).emit('forge-people', people);
+  broadcastStudioState();
 }
 const forge = io.of('/forge');
 forge.use((socket, next) => {
@@ -583,15 +767,31 @@ forge.on('connection', socket => {
     if (want === 'guest' && !r.host) return ack({ error: 'Nobody is hosting Forge3D in this room', nohost: true });
     const role = r.host ? 'guest' : 'host';
     const name = socket.data.user ? cleanName(socket.data.user.name) : cleanName(payload?.name);
+    const app = cleanApp(payload?.app) || 'Forge3D';
+    const activeFile = typeof payload?.activeFile === 'string' ? cleanFileName(payload.activeFile) : null;
+    const frame = Number.isFinite(payload?.frame) ? Math.round(payload.frame) : null;
+    const fps = Number.isFinite(payload?.fps) ? Math.round(payload.fps * 100) / 100 : null;
     socket.data.room = room;
     socket.data.name = name;
+    socket.data.app = app;
     if (role === 'host') r.host = socket.id;
-    r.members.set(socket.id, { name });
+    r.members.set(socket.id, { name, app, activeFile, frame, fps });
     forgeRooms.set(room, r);
     socket.join(room);
-    ack({ id: socket.id, room, role, name, signedIn: !!socket.data.user, people: forgePeople(room) });
+    ack({ id: socket.id, room, role, name, app, signedIn: !!socket.data.user, people: forgePeople(room) });
     forgeChanged(room);
-    console.log(`[${room}] ${name} connected from Forge3D${role === 'host' ? ' and is hosting' : ''}`);
+    console.log(`[${room}] ${name} connected from ${app}${role === 'host' ? ' and is hosting' : ''}`);
+  });
+
+  socket.on('forge-meta', meta => {
+    const room = socket.data.room;
+    const r = room && forgeRooms.get(room);
+    const m = r?.members.get(socket.id);
+    if (!m || !meta || typeof meta !== 'object') return;
+    if ('activeFile' in meta) m.activeFile = typeof meta.activeFile === 'string' ? cleanFileName(meta.activeFile) : null;
+    if ('frame' in meta) m.frame = Number.isFinite(meta.frame) ? Math.round(meta.frame) : null;
+    if ('fps' in meta) m.fps = Number.isFinite(meta.fps) ? Math.round(meta.fps * 100) / 100 : null;
+    forgeChanged(room);
   });
 
   socket.on('forge-frame', f => {
@@ -627,7 +827,7 @@ forge.on('connection', socket => {
     }
     if (!r.members.size) forgeRooms.delete(room);
     forgeChanged(room);
-    console.log(`[${room}] ${socket.data.name} left Forge3D`);
+    console.log(`[${room}] ${socket.data.name} left ${socket.data.app || 'Forge'}`);
   });
 });
 

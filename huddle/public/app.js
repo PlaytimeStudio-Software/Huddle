@@ -27,6 +27,9 @@ const ICONS = {
   upload: 'M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z',
   newFolder: 'M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z',
   personAdd: 'M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+  more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
+  compact: 'M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z',
+  expand: 'M15 3h6v6h-2V5h-4V3zM9 3v2H5v4H3V3h6zm6 18v-2h4v-4h2v6h-6zM9 21H3v-6h2v4h4v2z',
 };
 const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 const $ = sel => document.querySelector(sel);
@@ -47,6 +50,8 @@ const S = {
   mediaReady: Promise.resolve(),
   wantJoin: false, joined: false,
   chatOpen: window.innerWidth > 760, unread: 0, uploading: 0,
+  noiseSuppression: true, outputDevice: '', dockMode: false, railTab: 'chat',
+  myUserId: null, studio: { rooms: [], roster: [] }, ringing: new Set(), stageAsset: null,
 };
 const socket = io({ autoConnect: false });
 
@@ -65,10 +70,12 @@ function toast(text) {
 const isMac = /Mac/.test(navigator.platform || navigator.userAgent);
 const DEV = { video: ['camera', 'Camera'], audio: ['microphone', 'Microphone'] };
 
+const isCamNotFound = () => S.mediaErr.video === 'NotFoundError' || S.mediaErr.video === 'DevicesNotFoundError';
+
 function constraintsFor(kind, deviceId) {
   const base = kind === 'video'
     ? { width: { ideal: 1280 }, height: { ideal: 720 } }
-    : { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    : { echoCancellation: true, noiseSuppression: S.noiseSuppression, autoGainControl: S.noiseSuppression };
   const id = deviceId || lsGet(`huddle.${kind}Device`);
   if (!id) return base;
   return { ...base, deviceId: deviceId ? { exact: id } : { ideal: id } };
@@ -127,12 +134,69 @@ async function acquireMedia() {
   return stream;
 }
 
+function updatePreviewMeta() {
+  const status = $('#preview-status');
+  const avatar = $('#preview-avatar');
+  if (status) status.textContent = isCamNotFound() ? 'Audio-only · No camera detected' : 'Camera is off';
+  if (avatar) avatar.textContent = initials($('#name')?.value || S.name || '?');
+}
+
 function showMediaErrors() {
-  const msgs = ['video', 'audio'].filter(k => S.mediaErr[k]).map(k => mediaErrorText(k, S.mediaErr[k]));
+  const msgs = ['video', 'audio']
+    .filter(k => S.mediaErr[k] && !(k === 'video' && isCamNotFound()))
+    .map(k => mediaErrorText(k, S.mediaErr[k]));
   const box = $('#media-msg');
   box.querySelector('p').textContent = msgs.join(' ');
   box.classList.toggle('hidden', !msgs.length);
   $('#media-retry').classList.toggle('hidden', !msgs.length || S.mediaErr.video === 'insecure');
+  updatePreviewMeta();
+}
+
+async function applyOutputDevice(deviceId) {
+  S.outputDevice = deviceId || '';
+  if (deviceId) lsSet('huddle.outputDevice', deviceId);
+  if (!('setSinkId' in HTMLMediaElement.prototype)) return;
+  for (const el of tileEls.values()) {
+    const v = el.querySelector('video');
+    if (v && !v.muted && v.setSinkId) v.setSinkId(S.outputDevice).catch(() => {});
+  }
+}
+
+async function setNoiseSuppression(on) {
+  S.noiseSuppression = !!on;
+  lsSet('huddle.noise', S.noiseSuppression ? '1' : '0');
+  const track = S.local.getAudioTracks()[0];
+  if (track?.applyConstraints) {
+    try { await track.applyConstraints({ echoCancellation: true, noiseSuppression: S.noiseSuppression, autoGainControl: S.noiseSuppression }); }
+    catch (e) { console.warn('applyConstraints(noise)', e); }
+  }
+}
+
+let micMeterTimer = null, micMeterCtx = null, micMeterTrack = null, micMeterAnalyser = null, micMeterBuf = null;
+function startMicMeter() {
+  if (micMeterTimer) return;
+  micMeterTimer = setInterval(() => {
+    const fill = $('#mic-meter i');
+    if (!fill) return;
+    const track = S.local.getAudioTracks()[0];
+    if (!track || !S.mic || track.readyState !== 'live') { fill.style.width = '0%'; return; }
+    if (track !== micMeterTrack) {
+      try {
+        micMeterCtx ||= new AudioContext();
+        micMeterAnalyser = micMeterCtx.createAnalyser();
+        micMeterAnalyser.fftSize = 256;
+        micMeterCtx.createMediaStreamSource(new MediaStream([track])).connect(micMeterAnalyser);
+        micMeterBuf = new Uint8Array(micMeterAnalyser.fftSize);
+        micMeterTrack = track;
+      } catch { return; }
+    }
+    if (micMeterCtx.state === 'suspended') micMeterCtx.resume().catch(() => {});
+    micMeterAnalyser.getByteTimeDomainData(micMeterBuf);
+    let sum = 0;
+    for (const x of micMeterBuf) sum += (x - 128) ** 2;
+    const rms = Math.sqrt(sum / micMeterBuf.length);
+    fill.style.width = `${Math.min(100, Math.round(rms * 4.5))}%`;
+  }, 80);
 }
 
 async function populateDevices() {
@@ -150,9 +214,22 @@ async function populateDevices() {
       o.textContent = d.label || `${DEV[kind][1]} ${i + 1}`;
       sel.append(o);
     });
-    if (!list.length) sel.innerHTML = `<option value="">No ${DEV[kind][0]} found</option>`;
+    if (!list.length) sel.innerHTML = `<option value="">No ${DEV[kind][0]} detected</option>`;
     if (current) sel.value = current;
     sel.disabled = !list.length;
+  }
+  const outRow = $('#output-row'), outSel = $('#sel-output');
+  const outputs = devices.filter(d => d.kind === 'audiooutput');
+  if (outRow && outSel && 'setSinkId' in HTMLMediaElement.prototype && outputs.length) {
+    outRow.classList.remove('hidden');
+    outSel.innerHTML = '';
+    outputs.forEach((d, i) => {
+      const o = document.createElement('option');
+      o.value = d.deviceId;
+      o.textContent = d.label || `Speaker ${i + 1}`;
+      outSel.append(o);
+    });
+    if (S.outputDevice && outputs.some(d => d.deviceId === S.outputDevice)) outSel.value = S.outputDevice;
   }
 }
 
@@ -202,6 +279,9 @@ async function retryMedia() {
 // ---------- Lobby ----------
 
 async function initLobby() {
+  S.noiseSuppression = lsGet('huddle.noise') !== '0';
+  S.outputDevice = lsGet('huddle.outputDevice') || '';
+  if ($('#chk-noise')) $('#chk-noise').checked = S.noiseSuppression;
   document.querySelectorAll('[data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', svg(el.dataset.icon)));
   try { S.config = await (await fetch('/api/config')).json(); } catch { /* defaults */ }
   $('#code-row').classList.toggle('hidden', !S.config.accessCodeRequired);
@@ -212,6 +292,7 @@ async function initLobby() {
       if (r.ok) me = await r.json();
     } catch { /* offline */ }
     if (!me?.name) return goToLogin();
+    S.myUserId = me.id || me.username || me.name;
     $('#name').value = me.name;
     $('#name-row').classList.add('hidden');
     $('#signed-in strong').textContent = me.name;
@@ -225,6 +306,12 @@ async function initLobby() {
   if (!S.config.authEnabled) $('#name').value = lsGet('huddle.name') || '';
   $('#code').value = lsGet('huddle.code') || '';
   $('#room').addEventListener('input', e => { e.target.value = e.target.value.toLowerCase().replace(/\s+/g, '-'); });
+  $('#name').addEventListener('input', () => { updatePreviewMeta(); sendPresence(); });
+  updatePreviewMeta();
+  // Connect early so Active Studio Rooms & incoming rings work right from the lobby
+  if (!socket.connected) socket.connect();
+  fetch('/api/studio').then(r => r.ok ? r.json() : null).then(d => { if (d) applyStudioState(d); }).catch(() => {});
+  document.addEventListener('visibilitychange', sendPresence);
 
   if (!window.isSecureContext || !navigator.mediaDevices) $('#secure-warning').classList.remove('hidden');
   ($('#name').value ? $('#join-btn') : $('#name')).focus();
@@ -238,6 +325,7 @@ async function initLobby() {
     updateMediaButtons();
     showMediaErrors();
     populateDevices();
+    startMicMeter();
   });
 
   $('#lobby-mic').onclick = toggleMic;
@@ -246,6 +334,8 @@ async function initLobby() {
   for (const kind of ['video', 'audio']) {
     $(`#sel-${kind}`).onchange = e => { if (e.target.value) switchDevice(kind, e.target.value); };
   }
+  $('#sel-output')?.addEventListener('change', e => applyOutputDevice(e.target.value));
+  $('#chk-noise')?.addEventListener('change', e => setNoiseSuppression(e.target.checked));
   navigator.mediaDevices?.addEventListener?.('devicechange', populateDevices);
   $('#join-form').onsubmit = e => { e.preventDefault(); join(); };
 }
@@ -283,6 +373,7 @@ function emitJoin() {
     }
     for (const id of [...S.peers.keys()]) removePeer(id);   // fresh start on (re)join
     S.me = res.id;
+    if (res.userId) S.myUserId = res.userId;
     S.iceServers = res.iceServers || [];
     // Drawings already on screen shares in this room
     boards.clear();
@@ -293,6 +384,7 @@ function emitJoin() {
     if (!S.joined) enterCall();
     S.joined = true;
     S.forge = Array.isArray(res.forge) ? res.forge : [];
+    S.stageAsset = res.stageAsset || null;
     renderHistory(res.history || []);
     for (const p of res.peers) createPeer(p.id, p.name, p.media || {});
     sendMediaState();
@@ -306,6 +398,7 @@ function enterCall() {
   $('#call').classList.toggle('chat-open', S.chatOpen);
   $('#btn-chat').classList.toggle('active', S.chatOpen);
   $('#room-label').textContent = S.room;
+  if ($('#compact-room-label')) $('#compact-room-label').textContent = `#${S.room}`;
   history.replaceState(null, '', `/r/${encodeURIComponent(S.room)}`);
   updateTitle();
   if (!navigator.mediaDevices?.getDisplayMedia) $('#btn-screen').classList.add('hidden');
@@ -321,7 +414,9 @@ function enterCall() {
   const tick = () => {
     const s = Math.floor((Date.now() - started) / 1000);
     const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, '0');
-    $('#call-timer').textContent = h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+    const txt = h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+    $('#call-timer').textContent = txt;
+    if ($('#compact-timer')) $('#compact-timer').textContent = txt;
   };
   tick(); setInterval(tick, 1000);
   setupIdleFade();
@@ -346,7 +441,28 @@ function enterCall() {
 }
 
 // ---------- Socket events ----------
-socket.on('connect', () => { if (S.wantJoin) emitJoin(); });
+socket.on('connect', () => {
+  sendPresence();
+  if (S.wantJoin) emitJoin();
+});
+socket.on('studio-state', applyStudioState);
+socket.on('incoming-ring', showIncomingRing);
+socket.on('stage-asset', asset => {
+  S.stageAsset = asset || null;
+  if (!asset) boards.delete('asset');
+  if (asset && S.pinned) S.pinned = null;
+  render();
+  if (asset) toast(`${asset.by} opened ${asset.name} on stage`);
+});
+socket.on('stage-sync', ({ paused, time }) => {
+  const v = $('#stage .tile.asset-review video');
+  if (!v) return;
+  v._syncing = true;
+  if (Number.isFinite(time) && Math.abs(v.currentTime - time) > 0.35) v.currentTime = time;
+  if (paused && !v.paused) v.pause();
+  else if (!paused && v.paused) v.play().catch(() => {});
+  setTimeout(() => { v._syncing = false; }, 250);
+});
 socket.on('connect_error', err => {
   if (err?.message === 'unauthorized') { S.wantJoin = false; socket.disconnect(); return goToLogin(); }
   if (!S.joined && S.wantJoin) { S.wantJoin = false; socket.disconnect(); lobbyError("Can't reach the server"); }
@@ -520,17 +636,30 @@ function toggleCam() {
   if (S.joined) { sendMediaState(); render(); } else updateMediaButtons();
 }
 
-async function toggleScreen() {
-  if (S.screen) return stopScreen();
+async function startScreenShare(preset = 'detail') {
+  $('#share-menu')?.classList.add('hidden');
   let stream;
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: true });
+    if (preset === 'viewport' && window.forgeBridge?.startViewportCapture) {
+      stream = await window.forgeBridge.startViewportCapture();
+      if (!stream) return;
+    } else if (preset === 'motion') {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 60, max: 60 } },
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+    } else {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: true });
+    }
   } catch (e) {
     if (e.name !== 'NotAllowedError') toast('Screen share failed: ' + e.message);
     return;
   }
   const vt = stream.getVideoTracks()[0];
-  if (vt) { vt.contentHint = 'detail'; vt.addEventListener('ended', stopScreen); }  // keep detail sharp
+  if (vt) {
+    vt.contentHint = preset === 'motion' ? 'motion' : 'detail';
+    vt.addEventListener('ended', stopScreen);
+  }
   S.screen = stream;
   S.screenSince = Date.now();
   boards.delete(S.me);
@@ -538,6 +667,20 @@ async function toggleScreen() {
   sendMediaState();                       // tell peers which stream is the screen first
   for (const p of S.peers.values()) addScreenTo(p);
   render();
+}
+
+function toggleScreen(e) {
+  if (S.screen) return stopScreen();
+  e?.stopPropagation?.();
+  const menu = $('#share-menu');
+  if (!menu) return startScreenShare('detail');
+  const vpBtn = $('#share-viewport');
+  if (vpBtn) {
+    const hasBridge = !!window.forgeBridge?.startViewportCapture;
+    vpBtn.classList.toggle('hidden', !hasBridge);
+    if (hasBridge && window.forgeBridge.app) vpBtn.textContent = `Share Active ${window.forgeBridge.app} Viewport`;
+  }
+  menu.classList.toggle('hidden');
 }
 
 function stopScreen() {
@@ -555,18 +698,20 @@ function stopScreen() {
 }
 
 async function snapshot() {
-  const video = $('#stage .tile video');
-  if (!video || !video.videoWidth) return toast('Nothing on the main view to capture');
+  const media = $('#stage .tile video, #stage .tile img');
+  const mw = media ? (media.videoWidth || media.naturalWidth || 0) : 0;
+  const mh = media ? (media.videoHeight || media.naturalHeight || 0) : 0;
+  if (!media || !mw || !mh) return toast('Nothing on the main view to capture');
   const canvas = document.createElement('canvas');
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
+  canvas.width = mw;
+  canvas.height = mh;
   const sctx = canvas.getContext('2d');
-  sctx.drawImage(video, 0, 0);
-  // Include any drawings on this screen share
-  const board = draw.board && video.closest('#stage') && boards.get(draw.board);
+  sctx.drawImage(media, 0, 0);
+  // Include any drawings on this screen share or reviewed asset
+  const board = draw.board && media.closest('#stage') && boards.get(draw.board);
   if (board?.size) paintBoard(sctx, board, { x: 0, y: 0, w: canvas.width, h: canvas.height });
   const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
-  const tile = video.closest('.tile');
+  const tile = media.closest('.tile');
   tile.classList.remove('flash'); void tile.offsetWidth; tile.classList.add('flash');
   await uploadImage(new File([blob], `snapshot-${Date.now()}.png`, { type: 'image/png' }));
 }
@@ -663,11 +808,33 @@ function openSettings() {
   $('#settings-dlg').showModal();
 }
 
-// ---------- Shared files ----------
+// ---------- Shared files (Visual Projects Asset Browser) ----------
 const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp|avif)$/i;
+const VID_EXT = /\.(mp4|webm|mov|m4v)$/i;
 const OPEN_EXT = /\.(pdf|mp4|webm|mov|m4v|mp3|wav|ogg|m4a|txt|md|json|csv|log)$/i;
 let filesPath = '';
+let filesData = { path: '', label: 'Projects', items: [] };
+let filesFilter = 'all';
 let lightboxFromFiles = false;
+
+function forgeAppForFile(name) {
+  if (/\.(f3d|forge3d|fbx|obj|gltf|glb|usda?|usdc|blend)$/i.test(name)) return { id: 'forge3d', label: 'Forge3D', cls: 'f3d' };
+  if (/\.(fcut|forgecut|mp4|mov|webm|m4v|mkv)$/i.test(name)) return { id: 'forgecut', label: 'ForgeCut', cls: 'fcut' };
+  if (/\.(fpaint|forgepaint|psd|kra|png|jpe?g|webp|exr|tga)$/i.test(name)) return { id: 'forgepaint', label: 'ForgePaint', cls: 'fpaint' };
+  if (/\.(fvec|forgevector|svg|ai|eps)$/i.test(name)) return { id: 'forgevector', label: 'ForgeVector', cls: 'fvec' };
+  if (/\.(fproj|forgeengine|scene|prefab)$/i.test(name)) return { id: 'forgeengine', label: 'ForgeEngine', cls: 'feng' };
+  return null;
+}
+
+function reviewOnStage(rel) {
+  socket.emit('stage-asset', { action: 'open', path: rel }, res => {
+    if (!res?.ok) return toast(res?.error || 'Could not open on stage');
+    $('#files-dlg').close();
+  });
+}
+function closeStageReview() {
+  socket.emit('stage-asset', { action: 'close' });
+}
 
 const fmtSize = n => n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB`
   : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
@@ -711,61 +878,122 @@ async function loadFiles(p) {
   crumb(data.label, '');
   parts.forEach((seg, i) => { crumbs.append(' / '); crumb(seg, parts.slice(0, i + 1).join('/')); });
 
+  filesData = data;
+  renderFilesGrid();
+}
+
+function renderFilesGrid() {
+  const list = $('#files-list');
+  const q = ($('#files-search')?.value || '').trim().toLowerCase();
+  const all = filesData.items || [];
+  const items = all.filter(it => {
+    if (q && !it.name.toLowerCase().includes(q)) return false;
+    if (filesFilter === 'all') return true;
+    if (it.dir) return false;
+    return forgeAppForFile(it.name)?.id === filesFilter;
+  });
+  if ($('#files-count')) $('#files-count').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
+  const totalBytes = items.reduce((acc, it) => acc + (it.size || 0), 0);
+  if ($('#files-foot')) {
+    $('#files-foot').innerHTML = `<span>${items.length} of ${all.length} items · ${fmtSize(totalBytes) || '0 B'}</span><span>Playtime Studio</span>`;
+  }
   list.innerHTML = '';
-  if (!data.items.length) {
-    list.innerHTML = '<p class="dlg-note">This folder is empty.</p>';
+  if (!items.length) {
+    list.innerHTML = `<p class="dlg-note">${all.length ? 'No matching assets in this folder.' : 'This folder is empty.'}</p>`;
     return;
   }
-  for (const it of data.items) {
-    const rel = (data.path ? data.path + '/' : '') + it.name;
-    const row = document.createElement('div');
-    row.className = 'file-row';
+  for (const it of items) {
+    const rel = (filesData.path ? filesData.path + '/' : '') + it.name;
+    const app = it.dir ? null : forgeAppForFile(it.name);
+    const reviewable = !it.dir && (IMG_EXT.test(it.name) || VID_EXT.test(it.name));
+    const card = document.createElement('div');
+    card.className = 'asset-card';
 
-    const icon = document.createElement('div');
-    icon.className = 'file-icon' + (it.dir ? ' dir' : '');
-    if (!it.dir && IMG_EXT.test(it.name)) {
-      const img = document.createElement('img');
-      img.loading = 'lazy'; img.alt = ''; img.src = rawUrl(rel);
-      icon.append(img);
-    } else icon.innerHTML = svg(it.dir ? 'folder' : 'file');
-
-    const name = document.createElement('button');
-    name.type = 'button'; name.className = 'file-name';
-    name.textContent = it.name; name.title = it.name;
-    name.onclick = () => {
+    const openItem = () => {
       if (it.dir) return loadFiles(rel);
-      if (IMG_EXT.test(it.name)) { lightboxFromFiles = true; $('#files-dlg').close(); return openLightbox(rawUrl(rel)); }
+      if (reviewable) return reviewOnStage(rel);
       if (OPEN_EXT.test(it.name)) return window.open(rawUrl(rel), '_blank', 'noopener');
       location.href = rawUrl(rel, true);
     };
 
+    const thumb = document.createElement('button');
+    thumb.type = 'button';
+    thumb.className = 'asset-thumb' + (it.dir ? ' dir' : '');
+    thumb.onclick = openItem;
+    if (!it.dir && IMG_EXT.test(it.name)) {
+      const img = document.createElement('img');
+      img.loading = 'lazy'; img.alt = ''; img.src = rawUrl(rel);
+      thumb.append(img);
+    } else {
+      thumb.innerHTML = svg(it.dir ? 'folder' : 'file');
+    }
+    if (app) {
+      const badge = document.createElement('span');
+      badge.className = `asset-badge ${app.cls}`;
+      badge.textContent = app.label;
+      thumb.append(badge);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'asset-body';
+    const title = document.createElement('button');
+    title.type = 'button'; title.className = 'asset-title';
+    title.textContent = it.name; title.title = it.name; title.onclick = openItem;
     const meta = document.createElement('div');
-    meta.className = 'file-meta';
-    meta.textContent = it.dir ? fmtDate(it.mtime) : `${fmtSize(it.size)} · ${fmtDate(it.mtime)}`;
+    meta.className = 'asset-meta';
+    meta.textContent = it.dir ? `Folder · ${fmtDate(it.mtime)}` : `${fmtSize(it.size)} · ${fmtDate(it.mtime)}`;
 
     const actions = document.createElement('div');
-    actions.className = 'file-actions';
+    actions.className = 'asset-actions';
+    if (reviewable) {
+      const rev = document.createElement('button');
+      rev.type = 'button'; rev.className = 'asset-btn primary'; rev.textContent = 'Review on Stage';
+      rev.onclick = () => reviewOnStage(rel);
+      actions.append(rev);
+    } else if (!it.dir && app && window.forgeBridge?.openAsset) {
+      const openF = document.createElement('button');
+      openF.type = 'button'; openF.className = 'asset-btn primary'; openF.textContent = `Open in ${app.label}`;
+      openF.onclick = () => window.forgeBridge.openAsset(rel, app.id);
+      actions.append(openF);
+    }
     if (!it.dir) {
-      const dl = document.createElement('a');
-      dl.className = 'icon-btn'; dl.href = rawUrl(rel, true); dl.title = 'Download';
-      dl.innerHTML = svg('download');
       const share = document.createElement('button');
-      share.type = 'button'; share.className = 'icon-btn'; share.title = 'Post a link in chat';
-      share.innerHTML = svg('chat');
+      share.type = 'button'; share.className = 'asset-btn'; share.textContent = 'Chat';
+      share.title = 'Post a link in chat';
       share.onclick = () => {
         socket.emit('chat', { text: `📎 ${it.name}\n${location.origin}${rawUrl(rel)}` });
         toast(`Posted ${it.name} in chat`);
       };
-      actions.append(dl, share);
+      actions.append(share);
+    }
+    const wrap = document.createElement('div');
+    wrap.className = 'menu-wrap';
+    const more = document.createElement('button');
+    more.type = 'button'; more.className = 'icon-btn'; more.title = 'More actions';
+    more.innerHTML = svg('more');
+    const pop = document.createElement('div');
+    pop.className = 'pop-menu hidden';
+    if (!it.dir) {
+      const dl = document.createElement('a');
+      dl.className = 'pop-item'; dl.style.display = 'block'; dl.style.textDecoration = 'none'; dl.style.color = 'inherit';
+      dl.href = rawUrl(rel, true); dl.textContent = 'Download';
+      pop.append(dl);
     }
     const del = document.createElement('button');
-    del.type = 'button'; del.className = 'icon-btn del';
-    del.title = it.dir ? 'Delete folder' : 'Delete';
-    del.innerHTML = svg('trash');
-    del.onclick = () => deleteShared(rel, it.name, it.dir);
-    actions.append(del);
-    row.append(icon, name, meta, actions);
-    list.append(row);
+    del.type = 'button'; del.className = 'pop-item danger-text';
+    del.textContent = it.dir ? 'Delete folder…' : 'Delete…';
+    del.onclick = () => { pop.classList.add('hidden'); deleteShared(rel, it.name, it.dir); };
+    pop.append(del);
+    more.onclick = e => {
+      e.stopPropagation();
+      document.querySelectorAll('.asset-card .pop-menu').forEach(m => { if (m !== pop) m.classList.add('hidden'); });
+      pop.classList.toggle('hidden');
+    };
+    wrap.append(more, pop);
+    actions.append(wrap);
+    body.append(title, meta, actions);
+    card.append(thumb, body);
+    list.append(card);
   }
 }
 
@@ -838,16 +1066,18 @@ const draw = {
   color: lsGet('huddle.drawColor') || null,
 };
 
-const boardFor = key => (key === 'me:screen' ? S.me : key.split(':')[0]);
+const boardFor = key => (key === 'asset:review' ? 'asset' : key === 'me:screen' ? S.me : key.split(':')[0]);
 const getBoard = id => { if (!boards.has(id)) boards.set(id, new Map()); return boards.get(id); };
 
 // Where the shared image actually sits inside the stage (letterboxed with object-fit: contain)
 function contentRect() {
-  const v = $('#stage .tile video');
+  const m = $('#stage .tile video, #stage .tile img');
   const W = $('#annot').clientWidth, H = $('#annot').clientHeight;
-  if (!v || !v.videoWidth) return { x: 0, y: 0, w: W, h: H };
-  const s = Math.min(W / v.videoWidth, H / v.videoHeight);
-  const w = v.videoWidth * s, h = v.videoHeight * s;
+  const mw = m ? (m.videoWidth || m.naturalWidth || 0) : 0;
+  const mh = m ? (m.videoHeight || m.naturalHeight || 0) : 0;
+  if (!m || !mw || !mh) return { x: 0, y: 0, w: W, h: H };
+  const s = Math.min(W / mw, H / mh);
+  const w = mw * s, h = mh * s;
   return { x: (W - w) / 2, y: (H - h) / 2, w, h };
 }
 
@@ -949,6 +1179,7 @@ function setDrawing(on) {
   $('#call').classList.toggle('laser', draw.on && draw.mode === 'laser');
   $('#draw-bar').classList.toggle('hidden', !draw.on);
   $('#btn-draw').classList.toggle('active', draw.on);
+  $('#compact-draw')?.classList.toggle('active', draw.on);
   if (draw.on) $('#call').classList.remove('idle');
 }
 
@@ -1068,14 +1299,159 @@ async function copyInvite() {
   }
 }
 
+function sendPresence() {
+  if (!socket.connected) return;
+  const name = ($('#name')?.value || S.name || '').trim();
+  if (!name && !S.config.authEnabled) return;
+  socket.emit('presence-hello', {
+    name,
+    status: S.joined ? 'in_call' : (document.hidden ? 'away' : 'online'),
+    app: window.forgeBridge?.app || null,
+  });
+}
+
+function applyStudioState(state) {
+  if (!state || typeof state !== 'object') return;
+  S.studio = {
+    rooms: Array.isArray(state.rooms) ? state.rooms : [],
+    roster: Array.isArray(state.roster) ? state.roster : [],
+  };
+  renderActiveRooms();
+  if ($('#invite-dlg')?.open) renderInviteRoster();
+}
+
+function renderActiveRooms() {
+  const box = $('#active-rooms'), countEl = $('#active-rooms-count');
+  if (!box || !countEl) return;
+  const rooms = S.studio.rooms;
+  countEl.textContent = `${rooms.length} live`;
+  box.innerHTML = '';
+  if (!rooms.length) {
+    box.innerHTML = '<p class="rooms-empty">No active rooms right now — start one above.</p>';
+    return;
+  }
+  for (const r of rooms) {
+    const row = document.createElement('div');
+    row.className = 'active-room-row';
+    const meta = document.createElement('div');
+    meta.className = 'active-room-meta';
+    const title = document.createElement('div');
+    title.className = 'active-room-name';
+    title.textContent = `#${r.room}`;
+    const sub = document.createElement('div');
+    sub.className = 'active-room-sub';
+    sub.textContent = r.count ? `${r.count} in call` : 'Forge session';
+    for (const app of (r.apps || [])) {
+      const pill = document.createElement('span');
+      pill.className = 'room-app-pill'; pill.textContent = app;
+      sub.append(pill);
+    }
+    meta.append(title, sub);
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'primary small'; btn.textContent = 'Join';
+    btn.onclick = () => { $('#room').value = r.room; join(); };
+    row.append(meta, btn);
+    box.append(row);
+  }
+}
+
+function renderInviteRoster() {
+  const list = $('#invite-roster'), countEl = $('#invite-roster-count');
+  if (!list || !countEl) return;
+  const q = ($('#invite-search')?.value || '').trim().toLowerCase();
+  const others = S.studio.roster.filter(u => u.userId !== S.myUserId && u.userId !== socket.id);
+  const filtered = q ? others.filter(u => u.name.toLowerCase().includes(q) || (u.app || '').toLowerCase().includes(q)) : others;
+  countEl.textContent = `(${others.length})`;
+  list.innerHTML = '';
+  if (!filtered.length) {
+    list.innerHTML = `<p class="rooms-empty">${others.length ? 'No matching teammates.' : 'No other teammates online right now.'}</p>`;
+    return;
+  }
+  for (const u of filtered) {
+    const row = document.createElement('div');
+    row.className = 'roster-row';
+    const inThisRoom = u.status === 'in_call' && u.room === S.room;
+    const subParts = [];
+    if (u.status === 'away') subParts.push('Away');
+    else if (u.status === 'in_call') subParts.push(inThisRoom ? 'In this call' : `In #${u.room}`);
+    else subParts.push('Online');
+    if (u.app) subParts.push(`Active in ${u.app}`);
+    row.innerHTML = '<div class="roster-avatar-wrap"><div class="person-avatar"></div><span class="roster-dot"></span></div>' +
+      '<div class="roster-info"><div class="roster-name"></div><div class="roster-sub"></div></div>';
+    row.querySelector('.person-avatar').textContent = initials(u.name);
+    row.querySelector('.roster-dot').classList.add(u.status || 'online');
+    row.querySelector('.roster-name').textContent = u.name;
+    row.querySelector('.roster-sub').textContent = subParts.join(' · ');
+    if (inThisRoom) {
+      const badge = document.createElement('span');
+      badge.className = 'roster-badge'; badge.textContent = 'In call';
+      row.append(badge);
+    } else {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = u.status === 'away' ? 'ghost small' : 'primary small';
+      btn.textContent = S.ringing.has(u.userId) ? 'Ringing…' : (u.status === 'away' ? 'Send Ping' : 'Ring');
+      btn.disabled = S.ringing.has(u.userId);
+      btn.onclick = () => ringTeammate(u, btn);
+      row.append(btn);
+    }
+    list.append(row);
+  }
+}
+
+function ringTeammate(u, btn) {
+  S.ringing.add(u.userId);
+  btn.disabled = true; btn.textContent = 'Ringing…';
+  socket.emit('ring-user', { targetUserId: u.userId, room: S.room }, res => {
+    if (!res?.ok) {
+      S.ringing.delete(u.userId);
+      toast(res?.error || `Couldn't ring ${u.name}`);
+      renderInviteRoster();
+      return;
+    }
+    toast(`Ringing ${u.name}…`);
+    setTimeout(() => { S.ringing.delete(u.userId); if ($('#invite-dlg')?.open) renderInviteRoster(); }, 10000);
+  });
+}
+
+let ringTimer = null, pendingRingRoom = '';
+function playRingChime() {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = 'sine'; osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.36);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.38);
+  } catch { /* autoplay blocked */ }
+}
+
+function showIncomingRing({ from, room }) {
+  if (!room || (S.joined && S.room === room)) return;
+  pendingRingRoom = room;
+  window.forgeBridge?.showIncomingRing?.(from, room);
+  const b = $('#ring-banner');
+  if (!b) return;
+  $('#ring-from').textContent = `${from || 'Teammate'} is ringing you`;
+  $('#ring-room-text').textContent = `Invite to #${room}`;
+  b.classList.remove('hidden');
+  playRingChime();
+  clearTimeout(ringTimer);
+  ringTimer = setTimeout(() => b.classList.add('hidden'), 25000);
+}
+
 function openInvite() {
   $('#invite-link').value = inviteLink();
-  $('#invite-room').textContent = S.room;
+  $('#invite-room').textContent = `#${S.room}`;
   $('#invite-note').textContent = S.config.authEnabled
-    ? 'They sign in with their authentik account. Only people you’ve given access to Huddle in authentik can join.'
+    ? 'Playtime Studio internal room'
     : S.config.accessCodeRequired
-      ? 'They’ll also need the access code.'
-      : 'Anyone with this link can join.';
+      ? 'Teammates will also need the room access code.'
+      : 'Internal studio room link.';
+  if ($('#invite-search')) $('#invite-search').value = '';
+  renderInviteRoster();
   $('#invite-share').classList.toggle('hidden', !navigator.share);
   $('#invite-dlg').showModal();
 }
@@ -1274,7 +1650,7 @@ function updateMediaButtons() {
   const hasA = S.local.getAudioTracks().length > 0;
   const hasV = S.local.getVideoTracks().length > 0;
   // With no camera/mic running the buttons stay clickable: clicking tries to start it again
-  for (const b of [$('#lobby-mic'), $('#btn-mic')]) {
+  for (const b of [$('#lobby-mic'), $('#btn-mic'), $('#compact-mic')].filter(Boolean)) {
     b.innerHTML = svg(S.mic && hasA ? 'mic' : 'micOff');
     b.classList.toggle('off', !S.mic || !hasA);
     b.title = hasA ? 'Microphone (Ctrl+D)' : 'Microphone not working. Click to retry';
@@ -1282,9 +1658,9 @@ function updateMediaButtons() {
   for (const b of [$('#lobby-cam'), $('#btn-cam')]) {
     b.innerHTML = svg(S.cam && hasV ? 'cam' : 'camOff');
     b.classList.toggle('off', !S.cam || !hasV);
-    b.title = hasV ? 'Camera (Ctrl+E)' : 'Camera not working. Click to retry';
+    b.title = hasV ? 'Camera (Ctrl+E)' : isCamNotFound() ? 'No camera detected. Click to retry' : 'Camera not working. Click to retry';
   }
-  $('#btn-settings').classList.toggle('warn', !!(S.mediaErr.video || S.mediaErr.audio));
+  $('#btn-settings').classList.toggle('warn', !!((S.mediaErr.video && !isCamNotFound()) || S.mediaErr.audio));
   $('.preview').classList.toggle('off', !S.cam || !hasV);
   $('#btn-screen').classList.toggle('active', !!S.screen);
   $('#btn-screen').title = S.screen ? 'Stop sharing' : 'Share your screen';
@@ -1308,9 +1684,10 @@ function buildTiles() {
   const tiles = [{
     key: 'me:cam', stream: S.local, name: `${S.name} (you)`, self: true,
     video: S.cam && live(S.local), mic: S.mic, audio: S.local,
-    status: S.mediaErr.video ? `Camera ${mediaErrorShort(S.mediaErr.video)}. Click ⚙ for help` : '',
+    status: S.mediaErr.video && !isCamNotFound() ? `Camera ${mediaErrorShort(S.mediaErr.video)}. Click ⚙ for help` : '',
   }];
   if (S.screen) tiles.push({ key: 'me:screen', stream: S.screen, name: 'Your screen', self: true, screen: true, video: true, since: S.screenSince });
+  if (S.stageAsset) tiles.push({ key: 'asset:review', asset: S.stageAsset, name: S.stageAsset.name, screen: true, video: true, since: S.stageAsset.ts || 0 });
   for (const p of S.peers.values()) {
     const cam = [...p.streams.values()].find(s => !p.screenIds.has(s.id)) || null;
     tiles.push({
@@ -1328,6 +1705,37 @@ function buildTiles() {
 }
 
 function tileEl(t) {
+  if (t.asset) {
+    let el = tileEls.get(t.key);
+    if (!el || el._url !== t.asset.url) {
+      el?.remove();
+      el = document.createElement('div');
+      el.className = 'tile screen asset-review';
+      el.dataset.key = t.key;
+      el._url = t.asset.url;
+      if (t.asset.kind === 'video') {
+        const v = document.createElement('video');
+        v.src = t.asset.url; v.controls = true; v.playsInline = true;
+        v.addEventListener('loadedmetadata', () => {
+          if (t.asset.time) v.currentTime = t.asset.time;
+          if (!t.asset.paused) v.play().catch(() => {});
+          scheduleRedraw();
+        });
+        const emitSync = () => { if (!v._syncing) socket.emit('stage-asset', { action: 'sync', paused: v.paused, time: v.currentTime }); };
+        v.addEventListener('play', emitSync);
+        v.addEventListener('pause', emitSync);
+        v.addEventListener('seeked', emitSync);
+        el.append(v);
+      } else {
+        const img = document.createElement('img');
+        img.src = t.asset.url; img.alt = t.asset.name; img.draggable = false;
+        img.onload = scheduleRedraw;
+        el.append(img);
+      }
+      tileEls.set(t.key, el);
+    }
+    return el;
+  }
   let el = tileEls.get(t.key);
   if (!el) {
     el = document.createElement('div');
@@ -1354,6 +1762,7 @@ function tileEl(t) {
     v.srcObject = null;
     v.srcObject = t.stream;
     el._sig = sig;
+    if (!v.muted && S.outputDevice && v.setSinkId) v.setSinkId(S.outputDevice).catch(() => {});
     v.play().catch(() => {});
   }
   el.classList.toggle('mirror', t.key === 'me:cam');
@@ -1372,7 +1781,79 @@ function renderForge() {
   const pill = $('#forge-pill');
   if (!pill) return;
   pill.classList.toggle('hidden', !S.forge.length);
-  pill.textContent = S.forge.length ? 'In Forge3D: ' + S.forge.map(p => p.host ? `${p.name} (hosting)` : p.name).join(', ') : '';
+  if (S.forge.length) {
+    pill.textContent = S.forge.map(p => {
+      const app = p.app || 'Forge3D';
+      const parts = [`${app}: ${p.name}${p.host ? ' (host)' : ''}`];
+      if (p.activeFile) parts.push(p.activeFile);
+      if (p.frame != null) parts.push(`Fr ${p.frame}`);
+      return parts.join(' · ');
+    }).join('  |  ');
+  } else {
+    pill.textContent = '';
+  }
+  renderPeople();
+}
+
+function setRailTab(tab) {
+  S.railTab = tab === 'people' ? 'people' : 'chat';
+  document.querySelectorAll('.rail-tab').forEach(b => {
+    const active = b.dataset.tab === S.railTab;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
+  });
+  $('#tab-chat')?.classList.toggle('hidden', S.railTab !== 'chat');
+  $('#tab-people')?.classList.toggle('hidden', S.railTab !== 'people');
+  if (S.railTab === 'people') renderPeople();
+  else if (S.chatOpen) { S.unread = 0; updateUnread(); }
+}
+
+function renderPeople() {
+  const list = $('#people-list');
+  const total = S.peers.size + 1;
+  if ($('#rail-people-badge')) $('#rail-people-badge').textContent = String(total);
+  if ($('#compact-people')) $('#compact-people').textContent = `${total} in call`;
+  if (!list) return;
+  const forgeByName = new Map(S.forge.map(f => [f.name, f]));
+  const rows = [
+    { name: `${S.name || 'You'} (you)`, rawName: S.name, mic: S.mic && S.local.getAudioTracks().length > 0, screen: !!S.screen },
+    ...[...S.peers.values()].map(p => ({ name: p.name, rawName: p.name, mic: p.media.mic !== false, screen: !!p.media.screenStreamId })),
+  ];
+  list.innerHTML = '';
+  for (const r of rows) {
+    const row = document.createElement('div');
+    row.className = 'person-row';
+    const fg = forgeByName.get(r.rawName);
+    const fgApp = fg?.app || 'Forge3D';
+    const sub = [r.screen ? 'Sharing screen' : '', fg ? `${fgApp}${fg.host ? ' host' : ''}${fg.activeFile ? ' · ' + fg.activeFile : ''}` : ''].filter(Boolean).join(' · ') || 'In call';
+    row.innerHTML = `<div class="person-avatar"></div><div class="person-info"><div class="person-name"></div><div class="person-sub"></div></div><div class="person-icons"></div>`;
+    row.querySelector('.person-avatar').textContent = initials(r.name);
+    row.querySelector('.person-name').textContent = r.name;
+    row.querySelector('.person-sub').textContent = sub;
+    const ic = row.querySelector('.person-icons');
+    if (fg) {
+      const tag = document.createElement('span');
+      tag.className = 'person-tag'; tag.textContent = fgApp;
+      ic.append(tag);
+    }
+    const micSpan = document.createElement('span');
+    if (!r.mic) micSpan.className = 'muted-ic';
+    micSpan.innerHTML = svg(r.mic ? 'mic' : 'micOff');
+    ic.append(micSpan);
+    list.append(row);
+  }
+}
+
+function setDockMode(on) {
+  S.dockMode = !!on;
+  $('#call').classList.toggle('dock-mode', S.dockMode);
+  $('#compact-bar')?.classList.toggle('hidden', !S.dockMode);
+  $('#btn-compact')?.classList.toggle('active', S.dockMode);
+  if ($('#layout-compact')) {
+    $('#layout-compact').textContent = S.dockMode ? 'Exit Compact Dock (Ctrl+Shift+H)' : 'Switch to Compact Dock (Ctrl+Shift+H)';
+  }
+  window.forgeBridge?.setWindowMode?.(S.dockMode ? 'dock' : 'full');
+  scheduleRedraw();
 }
 
 function render() {
@@ -1390,7 +1871,7 @@ function render() {
 
   const keys = new Set(tiles.map(t => t.key));
   for (const [k, el] of tileEls) {
-    if (!keys.has(k)) { el.querySelector('video').srcObject = null; el.remove(); tileEls.delete(k); }
+    if (!keys.has(k)) { const v = el.querySelector('video'); if (v) v.srcObject = null; el.remove(); tileEls.delete(k); }
   }
 
   const stage = $('#stage'), grid = $('#tiles'), pip = $('#self-pip');
@@ -1403,7 +1884,8 @@ function render() {
       : t.key === 'me:cam' && selfInPip ? pip : grid;
     if (el.parentNode !== parent) {
       parent.appendChild(el);
-      el.querySelector('video').play().catch(() => {});   // moving a <video> pauses it
+      const v = el.querySelector('video');
+      if (v && !t.asset) v.play().catch(() => {});   // moving a <video> pauses it
     }
   }
   // Alone in the room: show a card with the invite link in the grid
@@ -1416,18 +1898,28 @@ function render() {
   const n = grid.children.length;
   const narrow = window.innerWidth <= 760;
   grid.style.setProperty('--cols', n <= 1 ? 1 : narrow ? (n <= 2 ? 1 : 2) : n <= 4 ? 2 : n <= 9 ? 3 : 4);
+  grid.classList.toggle('few-tiles', !featured && n <= 2);
 
   $('#people-count').textContent = `${S.peers.size + 1} in call`;
   renderForge();
   const pres = $('#presenting');
-  pres.classList.toggle('hidden', !featured?.screen);
-  if (featured?.screen) pres.textContent = featured.self ? 'You are presenting' : `${featured.name.replace(/'s screen$/, '')} is presenting`;
+  const isAsset = !!featured?.asset;
+  pres.classList.toggle('hidden', !featured?.screen || isAsset);
+  if (featured?.screen && !isAsset) pres.textContent = featured.self ? 'You are presenting' : `${featured.name.replace(/'s screen$/, '')} is presenting`;
+  const revPill = $('#review-pill');
+  if (revPill) {
+    revPill.classList.toggle('hidden', !isAsset);
+    if (isAsset) $('#review-pill-label').textContent = `Reviewing ${featured.asset.name}`;
+  }
   if (!featured) $('#call').classList.remove('idle');
   stackPip();
   // Drawing follows whichever screen share is on the main view
   const nb = featured?.screen ? boardFor(featured.key) : null;
   if (nb !== draw.board) { draw.board = nb; draw.current = null; if (!nb) setDrawing(false); }
   $('#btn-draw').classList.toggle('hidden', !nb);
+  $('#compact-draw')?.classList.toggle('hidden', !nb);
+  $('#compact-sharing')?.classList.toggle('hidden', !S.screen);
+  renderPeople();
   scheduleRedraw();
   $('#btn-snap').disabled = !featured;
 }
@@ -1548,13 +2040,19 @@ function addMessage(m, isLive) {
   }
   box.append(el);
   if (nearBottom || mine) box.scrollTop = box.scrollHeight;
-  if (isLive && !mine && !S.chatOpen) { S.unread++; updateUnread(); }
+  if (isLive && !mine && (!S.chatOpen || S.dockMode || S.railTab !== 'chat')) { S.unread++; updateUnread(); }
+  if (isLive && !mine && S.dockMode) {
+    const preview = m.text ? m.text.slice(0, 72) : m.image ? 'Shared an image' : m.file ? `Shared ${m.file.name}` : 'New message';
+    toast(`${m.from}: ${preview}`);
+  }
 }
 
 function updateUnread() {
-  const u = $('#unread');
-  u.textContent = S.unread > 9 ? '9+' : S.unread;
-  u.classList.toggle('hidden', !S.unread);
+  const label = S.unread > 9 ? '9+' : S.unread;
+  for (const u of [$('#unread'), $('#compact-unread')].filter(Boolean)) {
+    u.textContent = label;
+    u.classList.toggle('hidden', !S.unread);
+  }
   updateTitle();
 }
 function updateTitle() { document.title = `${S.unread ? `(${S.unread}) ` : ''}${S.room} · Huddle`; }
@@ -1722,6 +2220,10 @@ function setupInstall() {
 $('#btn-mic').onclick = toggleMic;
 $('#btn-cam').onclick = toggleCam;
 $('#btn-screen').onclick = toggleScreen;
+$('#share-viewport')?.addEventListener('click', () => startScreenShare('viewport'));
+document.querySelectorAll('#share-menu [data-preset]').forEach(b => {
+  b.onclick = () => startScreenShare(b.dataset.preset);
+});
 $('#btn-snap').onclick = snapshot;
 $('#btn-invite').onclick = openInvite;
 $('#btn-settings').onclick = openSettings;
@@ -1731,6 +2233,15 @@ $('#files-close').onclick = () => $('#files-dlg').close();
 $('#files-upload').onclick = () => $('#files-input').click();
 $('#files-input').onchange = e => { uploadShared([...e.target.files]); e.target.value = ''; };
 $('#files-mkdir').onclick = newSharedFolder;
+$('#files-search')?.addEventListener('input', renderFilesGrid);
+document.querySelectorAll('#files-filters .filter-pill').forEach(b => {
+  b.onclick = () => {
+    filesFilter = b.dataset.filter;
+    document.querySelectorAll('#files-filters .filter-pill').forEach(x => x.classList.toggle('active', x === b));
+    renderFilesGrid();
+  };
+});
+$('#review-close')?.addEventListener('click', closeStageReview);
 {
   const dlg = $('#files-dlg');
   let depth = 0;
@@ -1748,7 +2259,28 @@ $('#files-mkdir').onclick = newSharedFolder;
     if (files.length) { e.preventDefault(); uploadShared(files); }
   });
 }
-$('#chat-clear').onclick = () => { $('#clear-room').textContent = S.room; $('#clear-dlg').showModal(); };
+$('#chat-more')?.addEventListener('click', e => {
+  e.stopPropagation();
+  const m = $('#chat-menu');
+  const open = m.classList.toggle('hidden') === false;
+  $('#chat-more').setAttribute('aria-expanded', String(open));
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('.menu-wrap')) {
+    document.querySelectorAll('.pop-menu').forEach(m => m.classList.add('hidden'));
+    $('#chat-more')?.setAttribute('aria-expanded', 'false');
+  }
+});
+document.querySelectorAll('.rail-tab').forEach(b => { b.onclick = () => setRailTab(b.dataset.tab); });
+$('#rail-invite')?.addEventListener('click', openInvite);
+$('#btn-compact')?.addEventListener('click', () => setDockMode(!S.dockMode));
+$('#compact-expand')?.addEventListener('click', () => setDockMode(false));
+$('#layout-compact')?.addEventListener('click', () => { $('#settings-dlg').close(); setDockMode(!S.dockMode); });
+$('#compact-mic')?.addEventListener('click', toggleMic);
+$('#compact-draw')?.addEventListener('click', () => setDrawing(!draw.on));
+$('#compact-chat')?.addEventListener('click', () => { setDockMode(false); setRailTab('chat'); toggleChat(true); });
+$('#compact-leave')?.addEventListener('click', leave);
+$('#chat-clear').onclick = () => { $('#chat-menu')?.classList.add('hidden'); $('#clear-room').textContent = S.room; $('#clear-dlg').showModal(); };
 $('#clear-cancel').onclick = () => $('#clear-dlg').close();
 $('#clear-confirm').onclick = () => { socket.emit('clear-chat'); $('#clear-dlg').close(); };
 $('#settings-dlg').addEventListener('close', () => clearInterval(diagTimer));
@@ -1762,6 +2294,17 @@ $('#invite-copy').onclick = async () => {
   catch { $('#invite-link').select(); toast('Press Ctrl+C to copy the selected link'); }
 };
 $('#invite-close').onclick = () => $('#invite-dlg').close();
+$('#invite-x')?.addEventListener('click', () => $('#invite-dlg').close());
+$('#invite-search')?.addEventListener('input', renderInviteRoster);
+$('#ring-decline')?.addEventListener('click', () => { clearTimeout(ringTimer); $('#ring-banner').classList.add('hidden'); });
+$('#ring-accept')?.addEventListener('click', () => {
+  clearTimeout(ringTimer);
+  $('#ring-banner').classList.add('hidden');
+  if (!pendingRingRoom) return;
+  if (S.joined) { location.href = `/r/${encodeURIComponent(pendingRingRoom)}`; return; }
+  $('#room').value = pendingRingRoom;
+  join();
+});
 $('#settings-done').onclick = () => $('#settings-dlg').close();
 $('#invite-share').onclick = shareInvite;
 $('#alone-copy').onclick = copyInvite;
@@ -1778,6 +2321,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'z' && draw.on && !e.target.closest('input, textarea')) { e.preventDefault(); undoMine(); }
   if (e.key === 'd') { e.preventDefault(); toggleMic(); }
   if (e.key === 'e') { e.preventDefault(); toggleCam(); }
+  if (e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); setDockMode(!S.dockMode); }
 });
 window.addEventListener('beforeunload', () => { if (S.joined) socket.disconnect(); });
 wireChat();
