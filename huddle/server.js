@@ -10,7 +10,20 @@ const crypto = require('crypto');
 const multer = require('multer');
 const { Server } = require('socket.io');
 const { createAuth } = require('./auth');
-const { createDevices } = require('./devices');
+const { createDevices } = loadDevices();
+
+// The TrueNAS start command copies only a fixed list of files out of /src, which leaves
+// devices.js behind. Fetch it from the read-only source mount instead of crashing.
+function loadDevices() {
+  try { return require('./devices'); }
+  catch (e) {
+    if (e.code !== 'MODULE_NOT_FOUND' || !String(e.message).includes('./devices')) throw e;
+    const src = path.join(process.env.APP_SRC || '/src', 'devices.js');
+    fs.copyFileSync(src, path.join(__dirname, 'devices.js'));
+    console.log(`devices.js was missing; copied it from ${src}`);
+    return require('./devices');
+  }
+}
 
 // ---------- Config (all via environment variables) ----------
 const PORT = Number(process.env.PORT || 3000);
