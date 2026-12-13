@@ -119,6 +119,10 @@
     <button type="button" class="draw-done" id="draw-done">Done</button>
   </div>
   <div id="self-pip"></div>
+  <div id="popout-note" class="popout-note hidden" role="status">
+    <span id="popout-note-text"></span>
+    <button type="button" id="popout-back" class="primary small">Bring back</button>
+  </div>
 
   <!-- Compact Dock Mode pill (toggled with Ctrl+Shift+H) -->
   <div id="compact-bar" class="compact-bar hidden" role="toolbar" aria-label="Compact Huddle controls">
@@ -160,6 +164,7 @@
             <button type="button" id="chat-clear" class="pop-item danger-text" role="menuitem">Clear chat for everyone…</button>
           </div>
         </div>
+        <button type="button" id="chat-popout" class="icon-btn" data-icon="popout" title="Pop out chat into its own window"></button>
         <button type="button" id="chat-close" class="icon-btn" title="Close sidebar">&#x2715;</button>
       </div>
     </div>
@@ -201,6 +206,7 @@
     <button type="button" id="btn-chat" class="round" data-icon="chat" title="Chat &amp; People"><span id="unread" class="hidden"></span></button>
     <button type="button" id="btn-files" class="round hidden" data-icon="folder" title="Shared files"></button>
     <button type="button" id="btn-invite" class="round" data-icon="personAdd" title="Invite people"></button>
+    <button type="button" id="btn-popout" class="round" data-icon="popout" title="Pop out the main view into its own window"></button>
     <button type="button" id="btn-compact" class="round" data-icon="compact" title="Compact dock mode (Ctrl+Shift+H)"></button>
     <button type="button" id="btn-settings" class="round" data-icon="settings" title="Audio, video &amp; layout settings"></button>
     <span class="dock-sep"></span>

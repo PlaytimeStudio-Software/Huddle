@@ -30,9 +30,14 @@ const ICONS = {
   more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
   compact: 'M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z',
   expand: 'M15 3h6v6h-2V5h-4V3zM9 3v2H5v4H3V3h6zm6 18v-2h4v-4h2v6h-6zM9 21H3v-6h2v4h4v2z',
+  popout: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z',
 };
 const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
-const $ = sel => document.querySelector(sel);
+// A pop-out window (chat or main view moved outside the browser) holds part of the page;
+// $ looks there too so the rest of the app keeps finding those elements.
+const pop = { win: null, kind: null, el: null, home: null, next: null, timer: null };
+const popDoc = () => (pop.win && !pop.win.closed ? pop.win.document : null);
+const $ = sel => document.querySelector(sel) || popDoc()?.querySelector(sel) || null;
 
 // ---------- State ----------
 const S = {
@@ -51,7 +56,7 @@ const S = {
   wantJoin: false, joined: false,
   chatOpen: window.innerWidth > 760, unread: 0, uploading: 0,
   noiseSuppression: true, outputDevice: '', dockMode: false, railTab: 'chat',
-  myUserId: null, studio: { rooms: [], roster: [] }, ringing: new Set(), stageAsset: null,
+  myUserId: null, studio: { rooms: [], roster: [] }, ringing: new Set(), stageAsset: null, popout: null,
 };
 const socket = io({ autoConnect: false });
 
@@ -1461,7 +1466,118 @@ async function shareInvite() {
   catch { /* cancelled */ }
 }
 
+// Paste images anywhere in the call (main window or pop-out) to share them in chat
+function onCallPaste(e) {
+  if (!S.joined) return;
+  if ($('#files-dlg').open) return;   // the Files panel handles its own uploads
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length) return;
+  e.preventDefault();
+  if (!S.chatOpen) toggleChat(true);
+  files.forEach(uploadChatFile);
+}
+
+// ---------- Pop-out windows ----------
+// Moves the chat or the main view into its own window you can put anywhere on screen.
+// Chrome / Edge use an always-on-top Document Picture-in-Picture window; other browsers
+// get a normal pop-up. The elements move as they are, so everything keeps working live.
+const POP_SIZE = { chat: { width: 400, height: 640 }, main: { width: 960, height: 560 } };
+
+async function openPopout(kind) {
+  if (pop.kind === kind) { pop.win?.focus(); return; }
+  closePopout();
+  const el = kind === 'chat' ? $('#chat') : $('#main');
+  if (!el) return;
+  let win = null;
+  try {
+    if (window.documentPictureInPicture?.requestWindow) win = await documentPictureInPicture.requestWindow(POP_SIZE[kind]);
+  } catch (e) { console.warn('Picture-in-Picture window refused, using a pop-up', e); }
+  if (!win) {
+    const { width, height } = POP_SIZE[kind];
+    win = window.open('', 'huddle-popout', `popup,width=${width},height=${height}`);
+  }
+  if (!win) return toast('Your browser blocked the pop-out window');
+
+  const d = win.document;
+  d.head.innerHTML = '<meta charset="utf-8">';
+  d.title = kind === 'chat' ? `Chat · #${S.room}` : `#${S.room} · Huddle`;
+  const css = d.createElement('link');
+  css.rel = 'stylesheet'; css.href = new URL('/style.css', location.href).href;
+  d.head.append(css);
+  d.documentElement.className = document.documentElement.className;
+  Object.assign(d.documentElement.dataset, document.documentElement.dataset);
+  d.body.innerHTML = '';
+  d.body.className = `${document.body.className} huddle-popout popout-${kind}`.trim();
+
+  Object.assign(pop, { win, kind, el, home: el.parentNode, next: el.nextSibling });
+  S.popout = kind;
+  if (kind === 'chat') { S.chatOpen = false; $('#call').classList.remove('chat-open'); }
+  d.body.append(el);
+
+  // Things the main window listens for, forwarded from the pop-out
+  d.addEventListener('paste', onCallPaste);
+  d.addEventListener('click', e => {
+    if (!e.target.closest('.menu-wrap')) d.querySelectorAll('.pop-menu').forEach(m => m.classList.add('hidden'));
+  });
+  d.addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
+  d.addEventListener('drop', e => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    [...e.dataTransfer.files].forEach(uploadChatFile);
+  });
+  win.addEventListener('resize', () => { render(); scheduleRedraw(); });
+  win.addEventListener('pagehide', () => closePopout(true));
+  pop.timer = setInterval(() => { if (pop.win?.closed) closePopout(true); }, 1000);
+
+  afterPopMove(el);
+  if (kind === 'chat') {
+    S.unread = 0; updateUnread();
+    const box = $('#messages'); if (box) box.scrollTop = box.scrollHeight;
+  }
+}
+
+function closePopout(fromWindow = false) {
+  if (!pop.el) return;
+  const { el, home, next, win, kind } = pop;
+  clearInterval(pop.timer);
+  Object.assign(pop, { win: null, kind: null, el: null, home: null, next: null, timer: null });
+  S.popout = null;
+  home.insertBefore(el, next && next.parentNode === home ? next : null);
+  if (!fromWindow && win && !win.closed) win.close();
+  afterPopMove(el);
+  if (kind === 'chat' && S.joined) toggleChat(true);
+}
+
+// Moving a <video> to another document pauses it, and sizes change: catch everything up
+function afterPopMove(el) {
+  el.querySelectorAll('video').forEach(v => v.play().catch(() => {}));
+  updatePopoutUI();
+  if (S.joined) render();
+  scheduleRedraw();
+}
+
+function updatePopoutUI() {
+  const kind = S.popout;
+  const note = $('#popout-note');
+  if (note) {
+    note.classList.toggle('hidden', !kind);
+    note.classList.toggle('corner', kind === 'chat');
+    $('#popout-note-text').textContent = kind === 'chat' ? 'Chat is in its own window' : kind === 'main' ? 'The main view is in its own window' : '';
+  }
+  $('#call').classList.toggle('popped-main', kind === 'main');
+  $('#call').classList.toggle('popped-chat', kind === 'chat');
+  const cb = $('#chat-popout');
+  if (cb) cb.title = kind === 'chat' ? 'Put chat back in the call window' : 'Pop out chat into its own window';
+  const mb = $('#btn-popout');
+  if (mb) {
+    mb.classList.toggle('active', kind === 'main');
+    mb.title = kind === 'main' ? 'Bring the main view back' : 'Pop out the main view into its own window';
+  }
+  $('#btn-chat')?.classList.toggle('active', S.chatOpen || kind === 'chat');
+}
+
 function leave() {
+  closePopout();
   S.wantJoin = false;
   for (const id of [...S.peers.keys()]) removePeer(id);
   S.local.getTracks().forEach(t => t.stop());
@@ -1548,7 +1664,7 @@ function saveChatGeom() {
 function setupChatMove() {
   const chat = $('#chat'), head = chat.querySelector('.chat-head');
   head.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || innerWidth <= 760 || e.target.closest('button')) return;
+    if (e.button !== 0 || innerWidth <= 760 || S.popout === 'chat' || e.target.closest('button')) return;
     e.preventDefault();
     const r = chat.getBoundingClientRect();
     const sx = e.clientX, sy = e.clientY;
@@ -1635,6 +1751,7 @@ function setupIdleFade() {
 }
 
 function toggleChat(open = !S.chatOpen) {
+  if (S.popout === 'chat') { if (open) pop.win?.focus(); return; }
   S.chatOpen = open;
   $('#btn-chat').classList.toggle('active', open);
   $('#call').classList.remove('idle');
@@ -1797,7 +1914,7 @@ function renderForge() {
 
 function setRailTab(tab) {
   S.railTab = tab === 'people' ? 'people' : 'chat';
-  document.querySelectorAll('.rail-tab').forEach(b => {
+  $('#chat').querySelectorAll('.rail-tab').forEach(b => {
     const active = b.dataset.tab === S.railTab;
     b.classList.toggle('active', active);
     b.setAttribute('aria-selected', String(active));
@@ -1805,7 +1922,7 @@ function setRailTab(tab) {
   $('#tab-chat')?.classList.toggle('hidden', S.railTab !== 'chat');
   $('#tab-people')?.classList.toggle('hidden', S.railTab !== 'people');
   if (S.railTab === 'people') renderPeople();
-  else if (S.chatOpen) { S.unread = 0; updateUnread(); }
+  else if (S.chatOpen || S.popout === 'chat') { S.unread = 0; updateUnread(); }
 }
 
 function renderPeople() {
@@ -2040,7 +2157,8 @@ function addMessage(m, isLive) {
   }
   box.append(el);
   if (nearBottom || mine) box.scrollTop = box.scrollHeight;
-  if (isLive && !mine && (!S.chatOpen || S.dockMode || S.railTab !== 'chat')) { S.unread++; updateUnread(); }
+  const chatSeen = S.railTab === 'chat' && (S.popout === 'chat' || (S.chatOpen && !S.dockMode));
+  if (isLive && !mine && !chatSeen) { S.unread++; updateUnread(); }
   if (isLive && !mine && S.dockMode) {
     const preview = m.text ? m.text.slice(0, 72) : m.image ? 'Shared an image' : m.file ? `Shared ${m.file.name}` : 'New message';
     toast(`${m.from}: ${preview}`);
@@ -2154,15 +2272,7 @@ function wireChat() {
   $('#chat-close').onclick = () => toggleChat(false);
 
   // Paste images anywhere in the call
-  document.addEventListener('paste', e => {
-    if (!S.joined) return;
-    if ($('#files-dlg').open) return;   // the Files panel handles its own uploads
-    const files = [...(e.clipboardData?.files || [])];
-    if (!files.length) return;
-    e.preventDefault();
-    if (!S.chatOpen) toggleChat(true);
-    files.forEach(uploadChatFile);
-  });
+  document.addEventListener('paste', onCallPaste);
 
   // Drag & drop images anywhere in the call
   const call = $('#call');
@@ -2313,6 +2423,9 @@ for (const dlg of document.querySelectorAll('dialog')) {
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });   // click outside closes
 }
 $('#btn-leave').onclick = leave;
+$('#btn-popout')?.addEventListener('click', () => (S.popout === 'main' ? closePopout() : openPopout('main')));
+$('#chat-popout')?.addEventListener('click', () => (S.popout === 'chat' ? closePopout() : openPopout('chat')));
+$('#popout-back')?.addEventListener('click', () => closePopout());
 $('#btn-chat').onclick = () => toggleChat();
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#lightbox').classList.contains('hidden')) closeLightbox();
@@ -2323,7 +2436,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'e') { e.preventDefault(); toggleCam(); }
   if (e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); setDockMode(!S.dockMode); }
 });
-window.addEventListener('beforeunload', () => { if (S.joined) socket.disconnect(); });
+window.addEventListener('beforeunload', () => { closePopout(); if (S.joined) socket.disconnect(); });
 wireChat();
 setupInstall();
 initLobby();
