@@ -7,9 +7,10 @@ services:
     restart: unless-stopped
     user: "568:568"
     working_dir: /tmp
-    # Copies the app out of the share and installs dependencies inside the container,
-    # because the SMB dataset doesn't allow the permission changes npm makes.
-    command: sh -c "rm -rf /tmp/app && mkdir -p /tmp/app && cp -r /src/server.js /src/auth.js /src/package.json /src/package-lock.json /src/public /tmp/app/ && cd /tmp/app && npm ci --omit=dev --no-audit --no-fund && exec node server.js"
+    # Copies the app (every .js file, package files and public/) out of the share and installs
+    # dependencies inside the container, because the SMB dataset doesn't allow the permission
+    # changes npm makes. Any new .js file is picked up automatically.
+    command: sh -c "rm -rf /tmp/app && mkdir -p /tmp/app && cp -r /src/*.js /src/package.json /src/package-lock.json /src/public /tmp/app/ && cd /tmp/app && npm ci --omit=dev --no-audit --no-fund && exec node server.js"
     environment:
       NODE_ENV: production
       PORT: "3000"
