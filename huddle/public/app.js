@@ -1370,30 +1370,17 @@ function renderActiveRooms() {
     title.textContent = `#${r.room}`;
     const sub = document.createElement('div');
     sub.className = 'active-room-sub';
-    const names = (r.members || []).slice(0, 3).join(', ');
-    sub.textContent = r.count ? `${r.count} in call${names ? ' · ' + names : ''}${r.count > 3 ? '…' : ''}` : 'Forge session';
+    sub.textContent = r.count ? `${r.count} in call` : 'Forge session';
     for (const app of (r.apps || [])) {
       const pill = document.createElement('span');
       pill.className = 'room-app-pill'; pill.textContent = app;
       sub.append(pill);
     }
     meta.append(title, sub);
-    const faces = document.createElement('div');
-    faces.className = 'room-faces';
-    for (const n of (r.members || []).slice(0, 4)) {
-      const f = document.createElement('span');
-      f.className = 'room-face'; f.textContent = initials(n); f.title = n;
-      faces.append(f);
-    }
-    if (r.count > 4) {
-      const more = document.createElement('span');
-      more.className = 'room-face more'; more.textContent = `+${r.count - 4}`;
-      faces.append(more);
-    }
     const btn = document.createElement('button');
     btn.type = 'button'; btn.className = 'primary small'; btn.textContent = 'Join';
     btn.onclick = () => { $('#room').value = r.room; join(); };
-    row.append(meta, faces, btn);
+    row.append(meta, btn);
     box.append(row);
   }
 }
