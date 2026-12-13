@@ -734,6 +734,7 @@ svg { width: 22px; height: 22px; fill: currentColor; display: block; }
 .dot.fpaint { background: #3ddc84; }
 .dot.fvec { background: #ffd23f; }
 .dot.feng { background: #ff8a65; }
+.dot.slate { background: #f48fb1; }
 
 .files-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -764,6 +765,7 @@ svg { width: 22px; height: 22px; fill: currentColor; display: block; }
 .asset-badge.fpaint { border-color: rgba(61, 220, 132, .45); color: #6de8a2; }
 .asset-badge.fvec { border-color: rgba(255, 210, 63, .45); color: #ffe07d; }
 .asset-badge.feng { border-color: rgba(255, 138, 101, .45); color: #ffab91; }
+.asset-badge.slate { border-color: rgba(244, 143, 177, .45); color: #f8bbd0; }
 .asset-body { padding: 10px 12px 11px; display: grid; gap: 6px; }
 .asset-title {
   background: none; border: 0; padding: 0; text-align: left; font-weight: 650; font-size: 13.5px;
@@ -792,6 +794,34 @@ svg { width: 22px; height: 22px; fill: currentColor; display: block; }
 }
 .pop-item strong { display: block; font-size: 13px; color: var(--text); }
 .pop-item small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; margin-top: 1px; }
+
+/* ---------- Lobby faces, video thumbnails, asset sorting ---------- */
+.room-faces { display: flex; flex: none; margin-left: auto; }
+.room-face {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 10px; letter-spacing: -.02em; font-weight: 700; color: var(--text);
+  background: var(--accent-soft); border: 2px solid var(--bg); margin-left: -7px;
+}
+.room-face:first-child { margin-left: 0; }
+.room-face.more { background: rgba(255, 255, 255, .1); color: var(--muted); }
+.asset-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.asset-play {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 40px; height: 40px; border-radius: 50%; background: rgba(13, 17, 22, .72);
+  border: 1px solid rgba(255, 255, 255, .25);
+}
+.asset-play::after {
+  content: ''; position: absolute; left: 15px; top: 11px;
+  border-left: 13px solid #fff; border-top: 9px solid transparent; border-bottom: 9px solid transparent;
+}
+.asset-dur {
+  position: absolute; right: 8px; bottom: 8px; font-size: 11px; font-weight: 650;
+  padding: 2px 6px; border-radius: 6px; background: rgba(13, 17, 22, .85); color: var(--text);
+}
+.files-sort {
+  background: var(--bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: 10px; padding: 7px 10px; font: inherit; font-size: 13px;
+}
 
 /* ---------- Pop-out windows (chat / main view in their own window) ---------- */
 .popout-note {

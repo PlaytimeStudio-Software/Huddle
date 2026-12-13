@@ -1,13 +1,13 @@
 # Huddle ↔ Forge Suite Integration Contract (`v1`)
 
-This document defines the bridge between **Huddle** and Playtime Studio's native Forge apps (**Forge3D**, **ForgeCut**, **ForgeVector**, **ForgePaint**, and **ForgeEngine**).
+This document defines the bridge between **Huddle** and Playtime Studio's native apps (**Forge3D**, **ForgeCut**, **ForgeVector**, **ForgePaint**, **ForgeEngine**, and **Slate**).
 
 ## 1. Embedded WebView Bridge (`window.forgeBridge`)
 
 When a Forge app hosts Huddle inside an embedded WebView (WebView2 on Windows, WKWebView on macOS), inject `window.forgeBridge` before `/app.js` executes. Every method is optional—Huddle feature-detects each capability and degrades gracefully in standalone browsers.
 
 ```ts
-type ForgeAppName = 'Forge3D' | 'ForgeCut' | 'ForgeVector' | 'ForgePaint' | 'ForgeEngine';
+type ForgeAppName = 'Forge3D' | 'ForgeCut' | 'ForgeVector' | 'ForgePaint' | 'ForgeEngine' | 'Slate';
 
 interface ForgeHostBridge {
   /** Protocol version */
@@ -59,7 +59,7 @@ Native Forge apps authenticating with a device Bearer token (`devices.js`) conne
   "fps": 24
 }
 ```
-- `app` accepts `Forge3D`, `ForgeCut`, `ForgeVector`, `ForgePaint`, or `ForgeEngine` (defaults to `Forge3D` for backwards compatibility).
+- `app` accepts `Forge3D`, `ForgeCut`, `ForgeVector`, `ForgePaint`, `ForgeEngine`, or `Slate` (defaults to `Forge3D` for backwards compatibility).
 
 ### `forge-meta` (Client → Server)
 Push lightweight state changes (active file switch, playhead frame/fps scrub) to update the Huddle top HUD pill (`#forge-pill`) and People sidebar:

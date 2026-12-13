@@ -418,7 +418,7 @@ io.use((socket, next) => {
 
 
 // ---------- Studio presence, active rooms & direct ring ----------
-const VALID_APPS = new Set(['Forge3D', 'ForgeCut', 'ForgeVector', 'ForgePaint', 'ForgeEngine']);
+const VALID_APPS = new Set(['Forge3D', 'ForgeCut', 'ForgeVector', 'ForgePaint', 'ForgeEngine', 'Slate']);
 const cleanApp = a => {
   if (typeof a !== 'string') return null;
   const match = [...VALID_APPS].find(x => x.toLowerCase() === a.trim().toLowerCase());

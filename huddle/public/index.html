@@ -261,6 +261,11 @@
   </div>
   <div class="files-toolbar">
     <input id="files-search" class="files-search" type="search" placeholder="Search assets…" autocomplete="off">
+    <select id="files-sort" class="files-sort" aria-label="Sort assets">
+      <option value="name">Name</option>
+      <option value="newest">Newest</option>
+      <option value="largest">Largest</option>
+    </select>
     <div id="files-filters" class="files-filters" role="tablist" aria-label="Filter by Forge app">
       <button type="button" class="filter-pill active" data-filter="all">All</button>
       <button type="button" class="filter-pill" data-filter="forge3d"><i class="dot f3d"></i>Forge3D</button>
@@ -268,6 +273,7 @@
       <button type="button" class="filter-pill" data-filter="forgepaint"><i class="dot fpaint"></i>ForgePaint</button>
       <button type="button" class="filter-pill" data-filter="forgevector"><i class="dot fvec"></i>ForgeVector</button>
       <button type="button" class="filter-pill" data-filter="forgeengine"><i class="dot feng"></i>ForgeEngine</button>
+      <button type="button" class="filter-pill" data-filter="slate"><i class="dot slate"></i>Slate</button>
     </div>
   </div>
   <nav id="files-crumbs" class="crumbs" aria-label="Folder path"></nav>

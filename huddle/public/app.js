@@ -820,9 +820,11 @@ const OPEN_EXT = /\.(pdf|mp4|webm|mov|m4v|mp3|wav|ogg|m4a|txt|md|json|csv|log)$/
 let filesPath = '';
 let filesData = { path: '', label: 'Projects', items: [] };
 let filesFilter = 'all';
+let filesSort = lsGet('huddle.filesSort') || 'name';
 let lightboxFromFiles = false;
 
 function forgeAppForFile(name) {
+  if (/\.(slate|fountain|fdx|md|txt|pdf)$/i.test(name)) return { id: 'slate', label: 'Slate', cls: 'slate' };
   if (/\.(f3d|forge3d|fbx|obj|gltf|glb|usda?|usdc|blend)$/i.test(name)) return { id: 'forge3d', label: 'Forge3D', cls: 'f3d' };
   if (/\.(fcut|forgecut|mp4|mov|webm|m4v|mkv)$/i.test(name)) return { id: 'forgecut', label: 'ForgeCut', cls: 'fcut' };
   if (/\.(fpaint|forgepaint|psd|kra|png|jpe?g|webp|exr|tga)$/i.test(name)) return { id: 'forgepaint', label: 'ForgePaint', cls: 'fpaint' };
@@ -897,6 +899,13 @@ function renderFilesGrid() {
     if (it.dir) return false;
     return forgeAppForFile(it.name)?.id === filesFilter;
   });
+  // Folders first, then by the chosen order
+  const by = {
+    name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+    newest: (a, b) => (b.mtime || 0) - (a.mtime || 0),
+    largest: (a, b) => (b.size || 0) - (a.size || 0),
+  }[filesSort] || ((a, b) => a.name.localeCompare(b.name));
+  items.sort((a, b) => (b.dir - a.dir) || by(a, b));
   if ($('#files-count')) $('#files-count').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
   const totalBytes = items.reduce((acc, it) => acc + (it.size || 0), 0);
   if ($('#files-foot')) {
@@ -929,6 +938,22 @@ function renderFilesGrid() {
       const img = document.createElement('img');
       img.loading = 'lazy'; img.alt = ''; img.src = rawUrl(rel);
       thumb.append(img);
+    } else if (!it.dir && VID_EXT.test(it.name)) {
+      // First frame as the thumbnail, with a play badge and the running time
+      const v = document.createElement('video');
+      v.muted = true; v.preload = 'metadata'; v.playsInline = true;
+      v.src = rawUrl(rel) + '#t=0.5';
+      const play = document.createElement('span');
+      play.className = 'asset-play';
+      const dur = document.createElement('span');
+      dur.className = 'asset-dur hidden';
+      v.addEventListener('loadedmetadata', () => {
+        if (!Number.isFinite(v.duration)) return;
+        const t = Math.round(v.duration);
+        dur.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+        dur.classList.remove('hidden');
+      });
+      thumb.append(v, play, dur);
     } else {
       thumb.innerHTML = svg(it.dir ? 'folder' : 'file');
     }
@@ -1345,17 +1370,30 @@ function renderActiveRooms() {
     title.textContent = `#${r.room}`;
     const sub = document.createElement('div');
     sub.className = 'active-room-sub';
-    sub.textContent = r.count ? `${r.count} in call` : 'Forge session';
+    const names = (r.members || []).slice(0, 3).join(', ');
+    sub.textContent = r.count ? `${r.count} in call${names ? ' · ' + names : ''}${r.count > 3 ? '…' : ''}` : 'Forge session';
     for (const app of (r.apps || [])) {
       const pill = document.createElement('span');
       pill.className = 'room-app-pill'; pill.textContent = app;
       sub.append(pill);
     }
     meta.append(title, sub);
+    const faces = document.createElement('div');
+    faces.className = 'room-faces';
+    for (const n of (r.members || []).slice(0, 4)) {
+      const f = document.createElement('span');
+      f.className = 'room-face'; f.textContent = initials(n); f.title = n;
+      faces.append(f);
+    }
+    if (r.count > 4) {
+      const more = document.createElement('span');
+      more.className = 'room-face more'; more.textContent = `+${r.count - 4}`;
+      faces.append(more);
+    }
     const btn = document.createElement('button');
     btn.type = 'button'; btn.className = 'primary small'; btn.textContent = 'Join';
     btn.onclick = () => { $('#room').value = r.room; join(); };
-    row.append(meta, btn);
+    row.append(meta, faces, btn);
     box.append(row);
   }
 }
@@ -2026,7 +2064,10 @@ function render() {
   const revPill = $('#review-pill');
   if (revPill) {
     revPill.classList.toggle('hidden', !isAsset);
-    if (isAsset) $('#review-pill-label').textContent = `Reviewing ${featured.asset.name}`;
+    if (isAsset) {
+      const a = featured.asset;
+      $('#review-pill-label').textContent = `${a.byId === S.me ? 'You are' : `${a.by || 'Someone'} is`} reviewing ${a.name}`;
+    }
   }
   if (!featured) $('#call').classList.remove('idle');
   stackPip();
@@ -2344,6 +2385,10 @@ $('#files-upload').onclick = () => $('#files-input').click();
 $('#files-input').onchange = e => { uploadShared([...e.target.files]); e.target.value = ''; };
 $('#files-mkdir').onclick = newSharedFolder;
 $('#files-search')?.addEventListener('input', renderFilesGrid);
+if ($('#files-sort')) {
+  $('#files-sort').value = filesSort;
+  $('#files-sort').onchange = e => { filesSort = e.target.value; lsSet('huddle.filesSort', filesSort); renderFilesGrid(); };
+}
 document.querySelectorAll('#files-filters .filter-pill').forEach(b => {
   b.onclick = () => {
     filesFilter = b.dataset.filter;
