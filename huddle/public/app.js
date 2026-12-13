@@ -1106,9 +1106,13 @@ function contentRect() {
   const mw = m ? (m.videoWidth || m.naturalWidth || 0) : 0;
   const mh = m ? (m.videoHeight || m.naturalHeight || 0) : 0;
   if (!m || !mw || !mh) return { x: 0, y: 0, w: W, h: H };
-  const s = Math.min(W / mw, H / mh);
+  // The media box may not fill the stage (a reviewed video sits above the dock)
+  const ar = $('#annot').getBoundingClientRect(), mr = m.getBoundingClientRect();
+  const bx = mr.left - ar.left, by = mr.top - ar.top;
+  const bw = mr.width || W, bh = mr.height || H;
+  const s = Math.min(bw / mw, bh / mh);
   const w = mw * s, h = mh * s;
-  return { x: (W - w) / 2, y: (H - h) / 2, w, h };
+  return { x: bx + (bw - w) / 2, y: by + (bh - h) / 2, w, h };
 }
 
 function strokePath(ctx, s, rect) {
@@ -1852,7 +1856,7 @@ function tileEl(t) {
     if (!el || el._url !== t.asset.url) {
       el?.remove();
       el = document.createElement('div');
-      el.className = 'tile screen asset-review';
+      el.className = 'tile screen asset-review' + (t.asset.kind === 'video' ? ' asset-video' : '');
       el.dataset.key = t.key;
       el._url = t.asset.url;
       if (t.asset.kind === 'video') {
